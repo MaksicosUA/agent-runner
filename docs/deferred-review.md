@@ -22,7 +22,8 @@ Diff задачі: `git diff <база>..<кінець>` у `agent-runner/`. Я�
 | A3-3 розклад cron | `1158716` | `33f0a7e` | `src/agent_runner/schedule.py`, `tests/test_schedule.py`, `src/agent_runner/config.py`, `tests/test_config.py` | Qwen, 1 раунд доробки, добивка Claude (дублікати тесту, умова `N/S`) | ПРИЙНЯТИ | чекає |
 | A3-4 адаптер CLI `knowledge-service` | `33f0a7e` | `946aa19` | `src/agent_runner/vault_cli.py`, `src/agent_runner/domain.py`, `src/agent_runner/interfaces.py`, `tests/test_vault_cli.py`, `tests/helpers.py` | Claude | — (власна робота) | чекає |
 | A3-5 рендер нотаток і зведення | `946aa19` | `738cb13` | `src/agent_runner/render.py`, `tests/test_render.py` | Qwen, 1 раунд доробки, добивка Claude (`test_different_paths` без setUp) | ПРИЙНЯТИ | чекає |
-| A3-6 перевірка відповіді, облік URL, профіль, нейтралізація | `738cb13` | наступний коміт | `src/agent_runner/{answer,ledger,profile,sanitize}.py`, `domain.py`, `errors.py`, `interfaces.py`, `vault_cli.py`, `render.py`, `tests/test_{answer,ledger,profile,sanitize,render,vault_cli}.py` | Claude | — (власна робота) | чекає |
+| A3-6 перевірка відповіді, облік URL, профіль, нейтралізація | `738cb13` | `3133d7b` | `src/agent_runner/{answer,ledger,profile,sanitize}.py`, `domain.py`, `errors.py`, `interfaces.py`, `vault_cli.py`, `render.py`, `tests/test_{answer,ledger,profile,sanitize,render,vault_cli}.py` | Claude | — (власна робота) | чекає |
+| A3-7 дедуплікація та журнал ключів | `3133d7b` | наступний коміт | `src/agent_runner/dedupe.py`, `tests/test_dedupe.py` | Qwen, 1 раунд доробки, добивка Claude (невживані імпорти, вкладений `try` в `append`) | ПРИЙНЯТИ | чекає |
 
 Нові задачі A3 додаються в цю таблицю під час коміту. Для власних задач Claude, позначених «наступний коміт», кінець діапазону вписується разом із наступним рядком.
 
