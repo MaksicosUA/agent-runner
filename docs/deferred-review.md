@@ -18,7 +18,8 @@ Diff задачі: `git diff <база>..<кінець>` у `agent-runner/`. Я�
 | A3-1 prep: схема `models.yaml` | `87d2093` | `71788ee` | `src/agent_runner/schemas/models.schema.json`, `tests/test_scaffold.py` | Claude | — (власна робота) | чекає |
 | A3-1 завантаження конфігурації | `71788ee` | `c682cb3` | `src/agent_runner/config.py`, `tests/test_config.py` | Qwen, 1 раунд доробки | ПРИЙНЯТИ | чекає |
 | A3-1 fix: значення полів у помилках | `c682cb3` | `23d9521` | `src/agent_runner/config.py`, `tests/test_config.py` | Claude | — (власна робота) | чекає |
-| A3-2 обмеження шляху промпту | `23d9521` | наступний коміт | `src/agent_runner/prompts.py`, `tests/test_prompts.py` | Claude | — (власна робота) | чекає |
+| A3-2 обмеження шляху промпту | `23d9521` | `1158716` | `src/agent_runner/prompts.py`, `tests/test_prompts.py` | Claude | — (власна робота) | чекає |
+| A3-3 розклад cron | `1158716` | наступний коміт | `src/agent_runner/schedule.py`, `tests/test_schedule.py`, `src/agent_runner/config.py`, `tests/test_config.py` | Qwen, 1 раунд доробки, добивка Claude (дублікати тесту, умова `N/S`) | ПРИЙНЯТИ | чекає |
 
 Нові задачі A3 додаються в цю таблицю під час коміту. Для власних задач Claude, позначених «наступний коміт», кінець діапазону вписується разом із наступним рядком.
 

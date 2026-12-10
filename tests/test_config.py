@@ -102,6 +102,9 @@ class ConfigTests(unittest.TestCase):
         def extra_key(d):
             d["extra"] = 1
 
+        def bad_schedule(d):
+            d["schedule"] = "61 9 * * *"
+
         cases = [
             ("id differs", id_differs, "must match the file name"),
             ("unknown timezone", unknown_timezone, "unknown timezone"),
@@ -112,6 +115,7 @@ class ConfigTests(unittest.TestCase):
             ("retention wrong folder", retention_wrong_folder, "must equal 09_archive/agent-feeds/tech-radar"),
             ("schema folder", schema_folder, "/output/folder"),
             ("extra key", extra_key, "extra"),
+            ("bad schedule", bad_schedule, "invalid schedule"),
         ]
         for name, modify, expected in cases:
             with self.subTest(name):

@@ -29,6 +29,7 @@ from .domain import (
 from .errors import ConfigError
 from .paths import RunnerPaths
 from .schemas import MODELS_SCHEMA, TASK_SCHEMA, load_schema
+from .schedule import parse_cron
 
 MAX_CONFIG_BYTES = 64 * 1024
 DEFAULT_TIMEZONE = "Europe/Kyiv"
@@ -116,6 +117,11 @@ def load_task(path: Path) -> Task:
         ZoneInfo(tz_str)
     except (ZoneInfoNotFoundError, ValueError):
         raise ConfigError(f"{path.name}: unknown timezone {tz_str!r}") from None
+
+    try:
+        parse_cron(data["schedule"])
+    except ValueError as exc:
+        raise ConfigError(f"{path.name}: invalid schedule: {exc}") from None
 
     limits_data = data.get("limits", {})
     min_items = limits_data.get("min_items", 0)
