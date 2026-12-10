@@ -11,7 +11,7 @@ from types import MappingProxyType
 from typing import Any
 
 import yaml
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .domain import (
@@ -56,12 +56,14 @@ class RunnerConfig:
 def _read_yaml(path: Path) -> Any:
     if not path.is_file():
         raise ConfigError(f"{path.name}: file not found")
-    if path.stat().st_size > MAX_CONFIG_BYTES:
-        raise ConfigError(f"{path.name}: file is larger than 64 KiB")
     try:
+        if path.stat().st_size > MAX_CONFIG_BYTES:
+            raise ConfigError(f"{path.name}: file is larger than 64 KiB")
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         raise ConfigError(f"{path.name}: not valid UTF-8") from None
+    except OSError as exc:
+        raise ConfigError(f"{path.name}: cannot read file ({type(exc).__name__})") from None
 
     try:
         data = yaml.load(text, Loader=_UniqueKeyLoader)
@@ -74,6 +76,20 @@ def _read_yaml(path: Path) -> Any:
     return data
 
 
+# jsonschema messages for these keywords name only properties, never values.
+_KEY_ONLY_KEYWORDS = frozenset({"required", "additionalProperties", "propertyNames"})
+
+
+def _describe(error: ValidationError) -> str:
+    """Describe a schema error without the offending value: it may be a secret pasted into the wrong field."""
+    if error.validator in _KEY_ONLY_KEYWORDS:
+        return error.message
+    expected = repr(error.validator_value)
+    if len(expected) > 80:
+        expected = expected[:77] + "..."
+    return f"value violates {error.validator} {expected}"
+
+
 def _validate_schema(path: Path, schema: dict, document: Any) -> None:
     validator = Draft202012Validator(schema)
     errors = sorted(validator.iter_errors(document), key=lambda e: [str(p) for p in e.absolute_path])
@@ -82,7 +98,7 @@ def _validate_schema(path: Path, schema: dict, document: Any) -> None:
         for error in errors[:10]:
             path_parts = list(error.absolute_path)
             pointer = "/" + "/".join(str(p) for p in path_parts) if path_parts else "/"
-            parts.append(f"{pointer}: {error.message}")
+            parts.append(f"{pointer}: {_describe(error)}")
         raise ConfigError(f"{path.name}: " + "; ".join(parts))
 
 

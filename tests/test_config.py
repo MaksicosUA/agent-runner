@@ -1,3 +1,4 @@
+import os
 import unittest
 from pathlib import Path
 import yaml
@@ -176,6 +177,46 @@ class ConfigTests(unittest.TestCase):
             yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
         with self.assertRaises(ConfigError):
             load_models(path)
+
+    def test_schema_errors_never_echo_values(self):
+        secret = "sk-ant-SYNTHETIC-SECRET-0123456789"
+        cases = {
+            "key pasted into api_key_env": ("claude", "api_key_env", secret),
+            "key in base_url query": ("local-qwen", "base_url", f"http://127.0.0.1:9/v1?key={secret}"),
+            "key as model name": ("local-qwen", "model", f"bad {secret}"),
+        }
+        for label, (profile, field, value) in cases.items():
+            with self.subTest(label):
+                sandbox = make_sandbox(self)
+                path = sandbox.paths.models_file
+                data = yaml.safe_load(path.read_text(encoding="utf-8"))
+                data[profile][field] = value
+                path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+                with self.assertRaises(ConfigError) as ctx:
+                    load_models(path)
+                message = ctx.exception.args[0]
+                self.assertIn(f"/{profile}/{field}", message)
+                self.assertNotIn(secret, message)
+
+    def test_task_schema_error_names_the_field_not_the_value(self):
+        sandbox = make_sandbox(self)
+        _modify_yaml(sandbox, "tech-radar.yaml", lambda d: d.update({"title": "private-marker " * 10}))
+        with self.assertRaises(ConfigError) as ctx:
+            load_config(sandbox.paths)
+        message = ctx.exception.args[0]
+        self.assertIn("/title: value violates maxLength 80", message)
+        self.assertNotIn("private-marker", message)
+
+    def test_unreadable_file_is_a_config_error(self):
+        sandbox = make_sandbox(self)
+        path = sandbox.paths.models_file
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o600)
+        if os.access(path, os.R_OK):
+            self.skipTest("running with privileges that ignore file modes")
+        with self.assertRaises(ConfigError) as ctx:
+            load_models(path)
+        self.assertIn("cannot read file (PermissionError)", ctx.exception.args[0])
 
     def test_load_tasks_ignores_non_yaml(self):
         sandbox = make_sandbox(self)

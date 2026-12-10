@@ -6,6 +6,7 @@
 
 - [Специфікація](docs/specification.md)
 - [Дорожня карта](docs/roadmap.md)
+- [Відкладене рев’ю Copilot](docs/deferred-review.md) — задачі A3, які Copilot перевіряє після 1 січня 2027
 - [Контракт seekrelay-mcp](docs/seekrelay-mcp-contract.md) — інструменти, поля, помилки для етапу A1
 - [Інтеграція з n8n](docs/n8n-integration.md) — проєкт схеми, реалізація в A3 і A5
 - [Контракт HTTP API раннера](docs/runner-api-contract.md) — `agent-runner serve` для n8n

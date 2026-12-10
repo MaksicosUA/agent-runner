@@ -85,6 +85,8 @@ A1 і A2 незалежні й можуть іти паралельно.
 
 `knowledge-service` викликається як CLI.
 
+До 1 січня 2027 задачі A3 перевіряє лише Claude. Рев’ю Copilot для кожної задачі відкладено: [deferred-review.md](deferred-review.md).
+
 1. Команди:
    - `agent-runner validate` — завдання, промпти, моделі;
    - `run <task> [--dry-run] [--vault-root]`;
