@@ -1,13 +1,30 @@
-"""Command line entry point. A3-0 registers the commands; their behaviour arrives in later A3 tasks."""
+"""Command line entry point: validate, run, tick and status. `serve` and `token` arrive in A3-12.
+
+`run`, `tick` and `status` print JSON on stdout (the shapes of docs/runner-api-contract.md); errors go to
+stderr as `agent-runner: <code>: <message>`. Exit codes: 0 success, 1 a failed run or runtime error,
+2 configuration or usage error.
+"""
 
 import argparse
+import asyncio
 from collections.abc import Callable, Sequence
+import json
+import os
 from pathlib import Path
 import sys
+from typing import Any
 
 from . import __version__
-from .errors import RunnerError
+from .config import RunnerConfig, load_config
+from .errors import ConfigError, ModelError, RunnerBusy, RunnerError, UnknownTask
+from .journal import RunJournal, runner_lock
+from .models import resolve_api_key
+from .orchestrator import Orchestrator, RunRequest, SystemClock, seekrelay_tools
 from .paths import RunnerPaths
+from .prompts import read_prompt
+from .scheduler import DONE, slot_state, task_status
+from .settings import RunnerSettings, load_settings
+from .vault_cli import KnowledgeServiceCLI
 
 
 Handler = Callable[[argparse.Namespace, RunnerPaths], int]
@@ -16,20 +33,21 @@ Handler = Callable[[argparse.Namespace, RunnerPaths], int]
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="agent-runner", description="Run scheduled Agent Feeds tasks for the Knowledge Vault")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("--config-dir", type=Path, help="Tasks, prompts and models.yaml (default ~/.config/pkams-agent-runner)")
+    parser.add_argument("--config-dir", type=Path, help="Tasks, prompts, models.yaml and runner.yaml (default ~/.config/pkams-agent-runner)")
     parser.add_argument("--state-dir", type=Path, help="Run journals, dedupe log and locks (default ~/.local/state/pkams-agent-runner)")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    commands.add_parser("validate", help="Check task files, prompts and model profiles")
+    commands.add_parser("validate", help="Check task files, prompts, model profiles and runner.yaml")
 
     run = commands.add_parser("run", help="Run one task now")
     run.add_argument("task", help="Task id")
     run.add_argument("--dry-run", action="store_true", help="Run the agent and render notes without writing to the Vault")
-    run.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault")
+    run.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault (default vault.root in runner.yaml)")
     run.add_argument("--model", help="Model profile from models.yaml instead of the task's own")
+    run.add_argument("--detail", action="store_true", help="Print the full journal: queries, URLs, items, drafts")
 
     tick = commands.add_parser("tick", help="Run every enabled task whose latest schedule slot is still pending")
-    tick.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault")
+    tick.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault (default vault.root in runner.yaml)")
 
     status = commands.add_parser("status", help="Show tasks, next slots and recent runs")
     status.add_argument("task", nargs="?", help="Limit to one task id")
@@ -45,12 +63,115 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# --- wiring -------------------------------------------------------------------------------------------
+
+
+def make_orchestrator(paths: RunnerPaths, config: RunnerConfig, vault_root: Path | None) -> Orchestrator:
+    """The real wiring; tests replace this function to inject fakes."""
+    settings = load_settings(paths)
+    vault = KnowledgeServiceCLI(
+        command=settings.knowledge_service,
+        vault_root=_vault_root(vault_root, settings),
+        obsidian_root=settings.obsidian_root,
+        timeout_s=settings.knowledge_service_timeout,
+    )
+    return Orchestrator(paths=paths, config=config, vault=vault, tools_factory=seekrelay_tools(settings.search))
+
+
+def _vault_root(explicit: Path | None, settings: RunnerSettings) -> Path:
+    if explicit is not None:
+        return Path(os.path.expanduser(explicit)).absolute()
+    if settings.vault_root is None:
+        raise ConfigError("no Vault root: pass --vault-root or set vault.root in runner.yaml")
+    return settings.vault_root
+
+
+# --- commands -----------------------------------------------------------------------------------------
+
+
+def cmd_validate(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    config = load_config(paths)
+    for task in config.tasks.values():
+        read_prompt(task, paths)
+    settings = load_settings(paths)
+    settings.search.server()  # reads and checks the env file
+    for label, program in (("knowledge_service.command[0]", Path(settings.knowledge_service[0])),
+                           ("search_server.command", settings.search.command)):
+        if not program.is_file() or not os.access(program, os.X_OK):
+            raise ConfigError(f"runner.yaml: {label} is not an executable file")
+    warnings = []
+    for profile in config.models.values():
+        try:
+            resolve_api_key(profile)
+        except ModelError as error:
+            warnings.append(error.message)
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    print(f"ok: {len(config.tasks)} tasks, {len(config.models)} model profiles, runner.yaml")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    config = load_config(paths)
+    orchestrator = make_orchestrator(paths, config, args.vault_root)
+    request = RunRequest(task=args.task, dry_run=args.dry_run, model=args.model)
+    orchestrator.prepare(request)
+    with runner_lock(paths):
+        record = asyncio.run(orchestrator.execute(request))
+    _print(record if args.detail else _public(record))
+    return _report(record)
+
+
+def cmd_tick(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    config = load_config(paths)
+    orchestrator = make_orchestrator(paths, config, args.vault_root)
+    started: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    failed = False
+    try:
+        with runner_lock(paths):
+            orchestrator.housekeeping()
+            for task in config.tasks.values():
+                state = slot_state(task, orchestrator.journal.records(task.id), orchestrator.clock.now())
+                if not state.due:
+                    skipped.append({"task": task.id, "reason": state.skip})
+                    continue
+                request = RunRequest(task=task.id, dry_run=False, reason=state.reason, slot=state.slot)
+                record = asyncio.run(orchestrator.execute(request))
+                started.append({"task": task.id, "run_id": record["run_id"], "reason": state.reason.value,
+                                "status": record["status"], "error": record["error"]})
+                failed |= _report(record) != 0
+    except RunnerBusy:
+        skipped = [{"task": task.id, "reason": "already_running"} for task in config.tasks.values()]
+    _print({"started": started, "skipped": skipped})
+    return 1 if failed else 0
+
+
+def cmd_status(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    config = load_config(paths)
+    if args.task is not None and args.task not in config.tasks:
+        raise UnknownTask("no such task")
+    journal = RunJournal(paths.runs_dir)
+    now = SystemClock().now()
+    tasks = [
+        task_status(task, journal.records(task.id), now)
+        for task in config.tasks.values() if args.task in (None, task.id)
+    ]
+    _print({"tasks": tasks})
+    return 0
+
+
 def _not_implemented(args: argparse.Namespace, paths: RunnerPaths) -> int:
     raise RunnerError(f"'{args.command}' is not implemented yet", code="not_implemented")
 
 
 HANDLERS: dict[str, Handler] = {
-    name: _not_implemented for name in ("validate", "run", "tick", "status", "serve", "token")
+    "validate": cmd_validate,
+    "run": cmd_run,
+    "tick": cmd_tick,
+    "status": cmd_status,
+    "serve": _not_implemented,
+    "token": _not_implemented,
 }
 
 
@@ -62,3 +183,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     except RunnerError as error:
         print(f"agent-runner: {error.code}: {error.message}", file=sys.stderr)
         return error.exit_code
+
+
+# --- output -------------------------------------------------------------------------------------------
+
+
+def _public(record: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in record.items() if key != "detail"}
+
+
+def _report(record: dict[str, Any]) -> int:
+    if record["status"] in DONE:
+        return 0
+    message = (record.get("detail") or {}).get("error_message") or "the run did not finish"
+    print(f"agent-runner: {record['run_id']}: {record['error']}: {message}", file=sys.stderr)
+    return 1
+
+
+def _print(document: dict[str, Any]) -> None:
+    print(json.dumps(document, ensure_ascii=False, indent=2))

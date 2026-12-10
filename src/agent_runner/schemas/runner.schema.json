@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pkams.local/agent-runner/runner.schema.json",
+  "title": "Agent Feeds runner settings",
+  "description": "runner.yaml: where the Vault is and how to start knowledge-service and seekrelay-mcp. No secrets: SeekRelay keys live in the env file, which must have mode 600.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["knowledge_service", "search_server"],
+  "properties": {
+    "vault": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "root": {"$ref": "#/$defs/path"},
+        "obsidian_root": {"$ref": "#/$defs/path"}
+      }
+    },
+    "knowledge_service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/argument"}},
+        "timeout_s": {"type": "integer", "minimum": 10, "maximum": 600}
+      }
+    },
+    "search_server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": {"$ref": "#/$defs/path"},
+        "args": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/argument"}},
+        "env_file": {"$ref": "#/$defs/path"}
+      }
+    }
+  },
+  "$defs": {
+    "path": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^[^\\u0000\\n\\r]+$"},
+    "argument": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^[^\\u0000\\n\\r]+$"}
+  }
+}

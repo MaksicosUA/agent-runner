@@ -2,7 +2,7 @@
 
 Регулярні завдання агента за розкладом. Агент шукає в інтернеті через SeekRelay і зіставляє знахідки з профілем навичок. Перевірений результат записується в Knowledge Vault окремими нотатками для читання в Obsidian і подальшої індексації RAG.
 
-**Стан:** етап A3. Готові каркас, конфігурація, промпти, розклад, адаптер Vault, рендер, перевірка відповіді агента, дедуплікація, адаптери моделей OpenAI-сумісних серверів і Anthropic та цикл агента з пошуком через seekrelay-mcp (A3-0…A3-9). Команди зареєстровано, їхня логіка з’являється в наступних задачах A3.
+**Стан:** етап A3. Готові каркас, конфігурація, промпти, розклад, адаптер Vault, рендер, перевірка відповіді агента, дедуплікація, адаптери моделей OpenAI-сумісних серверів і Anthropic, цикл агента з пошуком через seekrelay-mcp, оркестрація запуску, журнал, розклад і команди `validate`, `run`, `tick`, `status` (A3-0…A3-10). Команди `serve` і `token` з’являться в A3-12.
 
 - [Специфікація](docs/specification.md)
 - [Дорожня карта](docs/roadmap.md)
@@ -10,10 +10,10 @@
 - [Контракт seekrelay-mcp](docs/seekrelay-mcp-contract.md) — інструменти, поля, помилки для етапу A1
 - [Інтеграція з n8n](docs/n8n-integration.md) — проєкт схеми, реалізація в A3 і A5
 - [Контракт HTTP API раннера](docs/runner-api-contract.md) — `agent-runner serve` для n8n
-- Схеми: [завдання](src/agent_runner/schemas/task.schema.json), [відповідь агента](src/agent_runner/schemas/agent-output.schema.json)
+- Схеми: [завдання](src/agent_runner/schemas/task.schema.json), [відповідь агента](src/agent_runner/schemas/agent-output.schema.json), [налаштування раннера](src/agent_runner/schemas/runner.schema.json)
 - Приклади: [tech-radar](examples/tasks/tech-radar.yaml), [jobs](examples/tasks/jobs.yaml), [промпти](examples/prompts/), [синтетичний профіль](examples/profile.md)
 
-Робочі завдання, промпти й профілі моделей зберігаються в `~/.config/pkams-agent-runner/`, стан і журнали — в `~/.local/state/pkams-agent-runner/`. У цьому каталозі лише код, схеми та синтетичні приклади.
+Робочі завдання, промпти, профілі моделей і `runner.yaml` зберігаються в `~/.config/pkams-agent-runner/`, стан і журнали — в `~/.local/state/pkams-agent-runner/`. У цьому каталозі лише код, схеми та синтетичні приклади.
 
 ## Розробка
 
@@ -27,8 +27,8 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover -
 
 | Шлях | Зміст |
 | --- | --- |
-| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors`, `config` (завдання й `models.yaml`), `prompts` (читання промпту лише з `prompts/`), `schedule` (cron), `render` (нотатки й зведення), `vault_cli` (Vault через CLI `knowledge-service`), `sanitize` (нейтралізація тексту вебу), `ledger` (URL, повернені інструментами), `profile` (профіль навичок, перевірка на персональні дані, посилання на нотатки навичок), `answer` (перевірка відповіді агента й один повторний запит), `dedupe` (дедуплікація за ключами завдання, журнал хешів ключів), `model_openai` (адаптер OpenAI-сумісного сервера моделі), `model_anthropic` (адаптер API Anthropic через SDK), `bounds` (переписування аргументів пошуку й витягу до меж завдання), `search_mcp` (seekrelay-mcp як дочірній процес STDIO), `agent_loop` (цикл агента: інструменти, бюджети, облік URL, перевірка відповіді), `models` (вибір адаптера й ключ API зі змінної середовища) |
-| `src/agent_runner/schemas/` | JSON-схеми завдання й відповіді агента, входять у пакет |
+| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors`, `config` (завдання й `models.yaml`), `prompts` (читання промпту лише з `prompts/`), `schedule` (cron), `render` (нотатки й зведення), `vault_cli` (Vault через CLI `knowledge-service`), `sanitize` (нейтралізація тексту вебу), `ledger` (URL, повернені інструментами), `profile` (профіль навичок, перевірка на персональні дані, посилання на нотатки навичок), `answer` (перевірка відповіді агента й один повторний запит), `dedupe` (дедуплікація за ключами завдання, журнал хешів ключів), `model_openai` (адаптер OpenAI-сумісного сервера моделі), `model_anthropic` (адаптер API Anthropic через SDK), `bounds` (переписування аргументів пошуку й витягу до меж завдання), `search_mcp` (seekrelay-mcp як дочірній процес STDIO), `agent_loop` (цикл агента: інструменти, бюджети, облік URL, перевірка відповіді), `models` (вибір адаптера й ключ API зі змінної середовища), `settings` (`runner.yaml` і env-файл SeekRelay), `context` (початкові повідомлення моделі), `orchestrator` (один запуск від контексту до журналу), `journal` (журнали запусків і блокування раннера), `scheduler` (який слот розкладу пора виконати) |
+| `src/agent_runner/schemas/` | JSON-схеми завдання, `models.yaml`, `runner.yaml` і відповіді агента, входять у пакет |
 | `tests/fixtures/vault/` | Синтетичний Vault: профіль навичок і дві машинні нотатки |
 | `tests/helpers.py` | `make_sandbox()` копіює Vault, приклади завдань і `models.yaml` у тимчасовий каталог |
 

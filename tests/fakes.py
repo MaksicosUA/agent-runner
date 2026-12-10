@@ -7,17 +7,18 @@ rewritten tool arguments. Nothing here touches the network.
 import asyncio
 import json
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from agent_runner.config import load_task
 from agent_runner.domain import (
-    ChatMessage, ExtractedPage, ExtractResult, ModelTurn, SearchHit, SearchResult, Skill, SkillsProfile, Task,
-    ToolCall, ToolSpec,
+    ArchiveOutcome, ChatMessage, CreatedNote, ExtractedPage, ExtractResult, ModelTurn, NoteDraft, SearchHit,
+    SearchResult, Skill, SkillsProfile, Task, ToolCall, ToolSpec, VaultNote,
 )
-from agent_runner.errors import ToolCallError
+from agent_runner.errors import ToolCallError, VaultError
 
 EXAMPLE_TASK = Path(__file__).resolve().parents[1] / "examples" / "tasks" / "tech-radar.yaml"
 PROFILE = SkillsProfile(skills=(Skill("Python", "advanced"), Skill("RAG", "middle")), goals="", search_constraints="")
@@ -136,3 +137,84 @@ class FakeSearchTools:
         self.extracts.append(dict(arguments))
         pages = tuple(ExtractedPage(url=url, canonical_url=url) for url in arguments["urls"])
         return ExtractResult(pages=pages, failed_urls=(), llm_text="UNTRUSTED page text", provider="fake")
+
+
+# --- orchestration (A3-10) --------------------------------------------------------------------------
+
+PROFILE_PATH = "05_knowledge/profile/Профіль навичок.md"
+PROFILE_BODY = (
+    "# Профіль навичок\n\n## Навички\n\n| Навичка | Рівень | Нотатка |\n| --- | --- | --- |\n"
+    "| Python | senior | |\n| RAG | middle | |\n\n## Цілі\n\nGOAL-MARKER агентні системи.\n"
+)
+
+
+def fixed(value: Any) -> Callable[[Any], Any]:
+    """A model or tools factory that always yields `value` as an async context manager."""
+    @asynccontextmanager
+    async def factory(_: Any):
+        yield value
+    return factory
+
+
+@dataclass
+class StoredNote:
+    note: VaultNote
+    created: date
+    tags: tuple[str, ...]
+
+
+class FakeVault:
+    """An in-memory VaultGateway. Records creates and archives; `fail_create` maps a create index to an error,
+    `block` maps a path to the code its archive is refused with."""
+
+    def __init__(self, *, profile_body: str = PROFILE_BODY, notes: Sequence[StoredNote] = (), today: date = date(2026, 12, 10)):
+        self.bodies = {PROFILE_PATH: profile_body}
+        self.notes = list(notes)
+        self.today = today
+        self.created: list[tuple[NoteDraft, tuple[str, ...]]] = []
+        self.archived: list[tuple[str, str, bool]] = []
+        self.block: dict[str, str] = {}
+        self.fail_create: dict[int, VaultError] = {}
+        self.queries: list[dict[str, Any]] = []
+
+    @property
+    def obsidian_prefix(self) -> tuple[str, ...]:
+        return ("KnowLedgeVault",)
+
+    def read_note(self, path: str) -> str:
+        if path not in self.bodies:
+            raise VaultError("missing", code="not_found")
+        return self.bodies[path]
+
+    def find_notes(self, *, tag, created_from=None, created_to=None, include_archived=True):
+        self.queries.append({"tag": tag, "created_from": created_from, "created_to": created_to,
+                             "include_archived": include_archived})
+        return [
+            stored.note for stored in self.notes
+            if tag in stored.tags
+            and (created_from is None or stored.created >= created_from)
+            and (created_to is None or stored.created <= created_to)
+            and (include_archived or not stored.note.archived)
+        ]
+
+    def existing_basenames(self) -> frozenset[str]:
+        return frozenset(Path(path).stem for path in self.list_notes())
+
+    def list_notes(self) -> dict[str, str]:
+        return {PROFILE_PATH: "draft", **{stored.note.path: "registered" for stored in self.notes}}
+
+    def create_note(self, draft: NoteDraft, *, scopes):
+        index = len(self.created)
+        if index in self.fail_create:
+            raise self.fail_create[index]
+        self.created.append((draft, tuple(scopes)))
+        note = VaultNote(path=draft.path, title=draft.title, revision=f"rev-{index}", note_type=draft.note_type,
+                         status=draft.metadata.get("status", ""))
+        self.notes.append(StoredNote(note, self.today, tuple(draft.metadata.get("tags", ()))))
+        return CreatedNote(path=draft.path, note_id=f"id-{index}", revision=f"rev-{index}")
+
+    def archive_note(self, path, *, expected_revision, target, scopes, dry_run=False):
+        if path in self.block:
+            return ArchiveOutcome(path=path, archived=False, target=target, blocked_reason=self.block[path])
+        self.archived.append((path, target, dry_run))
+        return ArchiveOutcome(path=path, archived=not dry_run, target=target)

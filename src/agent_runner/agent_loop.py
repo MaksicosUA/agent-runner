@@ -71,7 +71,14 @@ class _Deadline:
 
     async def bound(self, call: Awaitable[T]) -> T:
         try:
-            return await asyncio.wait_for(call, self.left())
+            left = self.left()
+        except BudgetExceeded:
+            close = getattr(call, "close", None)  # the coroutine was created but will never run
+            if close is not None:
+                close()
+            raise
+        try:
+            return await asyncio.wait_for(call, left)
         except TimeoutError:
             raise BudgetExceeded("the run exceeded its time limit") from None
 

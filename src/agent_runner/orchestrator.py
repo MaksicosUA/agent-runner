@@ -1,0 +1,389 @@
+"""One run of one task, from the Vault context to the run journal.
+
+Steps (docs/specification.md, «Потік одного запуску»):
+
+1. Context: the confined prompt, the skills profile (personal-data check, skill links resolved against the
+   Vault), the titles of the task's notes for `history_days` and `dedupe.window_days`, the dedupe log.
+2. Agent: the model and seekrelay-mcp are opened for this run only; AgentLoop holds budgets and the ledger.
+3. Dedupe against the log, the Vault titles and the run itself.
+4. Write, unless dry run: each note through `knowledge-service create --scoped-writer`; the note's keys go to
+   the dedupe log right after the note is published, so a later failure cannot make the next run repeat it.
+5. Archive notes older than `retention.days`. A refused move leaves the note in place, is named in the
+   digest and makes the run `partial`.
+6. Digest note with links to the new notes, rejected items and archive results.
+7. Journal: written as `running` at the start and replaced at the end, whatever happened.
+
+A dry run does all of this except the writes: notes and digest are kept as drafts in the journal, archiving
+runs as `archive --dry-run`, and the dedupe log is not touched.
+
+The caller must hold the runner lock (journal.runner_lock) around `execute()`.
+"""
+
+import asyncio
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import PurePosixPath
+import time
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from .agent_loop import AgentLoop
+from .config import RunnerConfig
+from .context import build_messages
+from .dedupe import DedupeEntry, DedupeLog, dedupe_items, item_keys, key_hash
+from .domain import (
+    AgentItem, ArchiveOutcome, ModelProfile, NoteDraft, RejectedItem, RunReason, RunStatus, RunSummary, Task,
+    VaultNote,
+)
+from .errors import RunnerError, TaskDisabled, UnknownModel, UnknownTask, VaultError
+from .interfaces import Clock, ModelClient, SearchTools, VaultGateway
+from .journal import RunJournal
+from .models import make_model_client
+from .paths import RunnerPaths
+from .profile import load_profile, resolve_skill_links
+from .prompts import read_prompt
+from .render import NameRegistry, RunContext, render_digest, render_note
+from .search_mcp import SeekRelayTools
+from .settings import SearchServerSettings
+
+DEFAULT_MAX_OUTPUT_TOKENS = 4096
+MAX_ARCHIVE_PER_RUN = 50
+MAX_JOURNAL_URLS = 500
+DIGEST_TYPE = "daily"
+
+ModelFactory = Callable[[ModelProfile], AbstractAsyncContextManager[ModelClient]]
+ToolsFactory = Callable[[Task], AbstractAsyncContextManager[SearchTools]]
+
+
+class SystemClock:
+    def now(self) -> datetime:
+        return datetime.now(timezone.utc)
+
+    def monotonic(self) -> float:
+        return time.monotonic()
+
+
+@dataclass(frozen=True, slots=True)
+class RunRequest:
+    task: str
+    dry_run: bool = True
+    reason: RunReason = RunReason.MANUAL
+    model: str | None = None
+    slot: datetime | None = None
+
+
+def seekrelay_tools(settings: SearchServerSettings) -> ToolsFactory:
+    """seekrelay-mcp started per run; the env file is read at that moment."""
+    def factory(task: Task) -> AbstractAsyncContextManager[SearchTools]:
+        return SeekRelayTools.connect(settings.server(), allowed=task.tools)
+    return factory
+
+
+def default_models(profile: ModelProfile) -> AbstractAsyncContextManager[ModelClient]:
+    return make_model_client(profile)  # the adapters are async context managers that close their client
+
+
+class Orchestrator:
+    def __init__(
+        self,
+        *,
+        paths: RunnerPaths,
+        config: RunnerConfig,
+        vault: VaultGateway,
+        tools_factory: ToolsFactory,
+        model_factory: ModelFactory = default_models,
+        clock: Clock | None = None,
+    ) -> None:
+        self.paths = paths
+        self.config = config
+        self.vault = vault
+        self.tools_factory = tools_factory
+        self.model_factory = model_factory
+        self.clock = clock or SystemClock()
+        self.journal = RunJournal(paths.runs_dir)
+        self.dedupe_log = DedupeLog(paths.dedupe_log)
+
+    def prepare(self, request: RunRequest) -> tuple[Task, ModelProfile]:
+        """Check the request before anything is journaled."""
+        task = self.config.tasks.get(request.task)
+        if task is None:
+            raise UnknownTask("no such task")
+        model_name = request.model or task.model
+        profile = self.config.models.get(model_name)
+        if profile is None:
+            raise UnknownModel("no such model profile in models.yaml")
+        if not task.enabled and not request.dry_run:
+            raise TaskDisabled("the task is disabled; only a dry run is allowed")
+        return task, profile
+
+    def housekeeping(self) -> None:
+        """Close journals of runs that died and drop old journals. Call under the runner lock."""
+        now = self.clock.now()
+        self.journal.close_unfinished(now)
+        self.journal.prune(now)
+
+    async def execute(self, request: RunRequest) -> dict[str, Any]:
+        task, model_profile = self.prepare(request)
+        self.housekeeping()
+        local = self.clock.now().astimezone(ZoneInfo(task.timezone))
+        run_id = self.journal.reserve(task.id, local)
+        state = _RunState(run_id=run_id, task=task, request=request, model=model_profile.name, created_at=local)
+        state.started_at = local
+        state.status = RunStatus.RUNNING
+        self.journal.write(state.record())
+        started = self.clock.monotonic()
+        try:
+            await self._pipeline(state, task, model_profile, local.date())
+        except RunnerError as error:
+            state.fail(error.code, error.message)
+        except asyncio.CancelledError:
+            state.status = RunStatus.CANCELLED
+            state.error = "cancelled"
+            self._finish(state, started)
+            raise
+        except Exception as error:  # the type only: messages of foreign exceptions may carry web or Vault text
+            state.fail("internal_error", f"unexpected {type(error).__name__}")
+        self._finish(state, started)
+        return state.record()
+
+    def _finish(self, state: "_RunState", started: float) -> None:
+        state.duration_s = max(0, round(self.clock.monotonic() - started))
+        state.finished_at = self.clock.now().astimezone(state.created_at.tzinfo)
+        self.journal.write(state.record())
+
+    # --- the pipeline -------------------------------------------------------------------------------
+
+    async def _pipeline(self, state: "_RunState", task: Task, model_profile: ModelProfile, day: date) -> None:
+        prompt = read_prompt(task, self.paths)
+        profile = load_profile(self.vault, task.context.profile)
+        notes = self.vault.list_notes()
+        profile, unlinked = resolve_skill_links(profile, notes, self.vault.obsidian_prefix)
+        state.unlinked_skills = len(unlinked)
+
+        history = self._task_notes(task, day - timedelta(days=task.context.history_days))
+        if task.dedupe.window_days == task.context.history_days:
+            window = history
+        else:
+            window = self._task_notes(task, day - timedelta(days=task.dedupe.window_days))
+        seen = self.dedupe_log.load(task.id, since=day - timedelta(days=task.dedupe.window_days))
+        if self.dedupe_log.skipped:
+            state.warn(f"the dedupe log has {self.dedupe_log.skipped} unreadable lines; they were skipped")
+
+        messages = build_messages(
+            task, prompt=prompt, profile=profile, history_titles=[note.title for note in history], day=day,
+        )
+        max_output = model_profile.max_output_tokens or DEFAULT_MAX_OUTPUT_TOKENS
+        async with self.model_factory(model_profile) as model, self.tools_factory(task) as tools:
+            loop = AgentLoop(model=model, tools=tools, task=task, profile=profile, clock=self.clock,
+                             max_output_tokens=max_output)
+            try:
+                agent = await loop.run(messages)
+            finally:
+                state.absorb(loop)
+        answer = agent.answer
+        state.proposed = answer.proposed
+
+        result = dedupe_items(
+            answer.items, kinds=task.dedupe.keys, seen=seen, vault_titles=[note.title for note in window],
+            task_id=task.id, run_id=state.run_id, day=day,
+        )
+        rejected = (*answer.rejected, *result.rejected)
+        state.rejected = list(rejected)
+        state.accepted_count = len(result.kept)
+        if len(result.kept) < task.limits.min_items:
+            state.warn("fewer accepted items than min_items")
+
+        ctx = RunContext(
+            task=task, run_id=state.run_id, model=", ".join(agent.served_models) or model_profile.model,
+            day=day, profile=profile,
+        )
+        names = NameRegistry(PurePosixPath(path).stem for path in notes)
+        stems = self._write_notes(state, task, ctx, names, result.kept)
+        archived = self._archive(state, task, day)
+        if task.output.digest.enabled:
+            digest = render_digest(
+                ctx, created=stems, rejected=rejected, archived=archived, run_notes=answer.run_notes,
+                names=names, unlinked_skills=unlinked,
+            )
+            if state.dry_run:
+                state.drafts.append(digest)
+            else:
+                state.digest_path = self.vault.create_note(digest, scopes=(task.output.digest.folder,)).path
+        state.status = RunStatus.PARTIAL if state.archive_blocked else RunStatus.SUCCEEDED
+
+    def _task_notes(self, task: Task, created_from: date) -> list[VaultNote]:
+        notes = self.vault.find_notes(tag=f"agent-task/{task.id}", created_from=created_from)
+        # Digests carry the task tag too, but they are not findings.
+        found = [note for note in notes if note.note_type != DIGEST_TYPE]
+        return sorted(found, key=lambda note: PurePosixPath(note.path).stem, reverse=True)
+
+    def _write_notes(
+        self, state: "_RunState", task: Task, ctx: RunContext, names: NameRegistry, items: Sequence[AgentItem],
+    ) -> list[str]:
+        stems: list[str] = []
+        for item in items:
+            draft = render_note(item, ctx, names)
+            stems.append(PurePosixPath(draft.path).stem)
+            if state.dry_run:
+                state.drafts.append(draft)
+                state.accepted.append({"title": item.title, "note": draft.path, "sources": [s.url for s in item.sources]})
+                continue
+            created = self.vault.create_note(draft, scopes=(task.output.folder,))
+            state.notes.append(created.path)
+            state.accepted.append({"title": item.title, "note": created.path, "sources": [s.url for s in item.sources]})
+            self.dedupe_log.append(_entries(item, task, state.run_id, ctx.day))
+        return stems
+
+    def _archive(self, state: "_RunState", task: Task, day: date) -> list[ArchiveOutcome]:
+        days = task.retention.days
+        if days is None or task.retention.archive_folder is None:
+            return []
+        # Older than `days`: created on or before day - days - 1.
+        old = self.vault.find_notes(
+            tag=f"agent-task/{task.id}", created_to=day - timedelta(days=days + 1), include_archived=False,
+        )
+        outcomes: list[ArchiveOutcome] = []
+        candidates = [
+            note for note in old
+            if not note.archived and note.note_type != DIGEST_TYPE and _within(note.path, task.output.folder)
+        ]
+        for note in sorted(candidates, key=lambda note: note.path)[:MAX_ARCHIVE_PER_RUN]:
+            target = f"{task.retention.archive_folder}/{PurePosixPath(note.path).name}"
+            try:
+                outcome = self.vault.archive_note(
+                    note.path, expected_revision=note.revision, target=target, scopes=(task.output.folder,),
+                    dry_run=state.dry_run,
+                )
+            except VaultError as error:
+                # One refused move must not undo a run whose notes are already published.
+                outcome = ArchiveOutcome(path=note.path, archived=False, target=target, blocked_reason=error.code)
+            outcomes.append(outcome)
+            if outcome.archived:
+                state.archived += 1
+            elif outcome.blocked_reason:
+                state.archive_blocked += 1
+                state.warn(f"archiving was refused: {outcome.blocked_reason}")
+        if len(candidates) > MAX_ARCHIVE_PER_RUN:
+            state.warn("more notes are due for archiving than one run moves; the rest follow next run")
+        return outcomes
+
+
+# --- run state ----------------------------------------------------------------------------------------
+
+
+@dataclass
+class _RunState:
+    run_id: str
+    task: Task
+    request: RunRequest
+    model: str
+    created_at: datetime
+    status: RunStatus = RunStatus.QUEUED
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    error_message: str | None = None
+    duration_s: int = 0
+    searches: int = 0
+    extracts: int = 0
+    turns: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    proposed: int = 0
+    accepted_count: int = 0
+    archived: int = 0
+    archive_blocked: int = 0
+    unlinked_skills: int = 0
+    digest_path: str | None = None
+    notes: list[str] = field(default_factory=list)
+    accepted: list[dict[str, Any]] = field(default_factory=list)
+    rejected: list[RejectedItem] = field(default_factory=list)
+    drafts: list[NoteDraft] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    queries: list[str] = field(default_factory=list)
+    urls_seen: list[str] = field(default_factory=list)
+    tool_errors: list[str] = field(default_factory=list)
+    served_models: list[str] = field(default_factory=list)
+
+    @property
+    def dry_run(self) -> bool:
+        return self.request.dry_run
+
+    def warn(self, message: str) -> None:
+        if message not in self.warnings:
+            self.warnings.append(message)
+
+    def fail(self, code: str, message: str) -> None:
+        self.status = RunStatus.FAILED
+        self.error = code
+        self.error_message = message
+
+    def absorb(self, loop: AgentLoop) -> None:
+        self.searches, self.extracts, self.turns = loop.searches, loop.extracts, loop.turns
+        self.tokens_in, self.tokens_out = loop.tokens_in, loop.tokens_out
+        self.queries = list(loop.queries)
+        self.urls_seen = [entry.url for entry in loop.ledger][:MAX_JOURNAL_URLS]
+        self.tool_errors = list(loop.tool_errors)
+        self.served_models = list(loop.served_models)
+
+    def record(self) -> dict[str, Any]:
+        summary = RunSummary(
+            searches=self.searches, extracts=self.extracts, turns=self.turns,
+            tokens_in=self.tokens_in, tokens_out=self.tokens_out, duration_s=self.duration_s,
+            items_proposed=self.proposed, items_accepted=self.accepted_count,
+            items_rejected=len(self.rejected), notes_created=len(self.notes),
+            notes_archived=self.archived, archive_blocked=self.archive_blocked,
+        )
+        return {
+            "run_id": self.run_id,
+            "task": self.task.id,
+            "status": self.status.value,
+            "dry_run": self.dry_run,
+            "reason": self.request.reason.value,
+            "model": self.model,
+            "created_at": _iso(self.created_at),
+            "started_at": _iso(self.started_at),
+            "finished_at": _iso(self.finished_at),
+            "summary": asdict(summary),
+            "notes": list(self.notes),
+            "digest_path": self.digest_path,
+            "error": self.error,
+            "slot": _iso(self.request.slot),
+            "detail": {
+                "untrusted": ["queries", "urls_seen", "accepted", "rejected", "drafts"],
+                "error_message": self.error_message,
+                "served_models": self.served_models,
+                "queries": self.queries,
+                "urls_seen": self.urls_seen,
+                "accepted": self.accepted,
+                "rejected": [
+                    {"title": item.title, "reason": item.reason.value, "detail": item.detail} for item in self.rejected
+                ],
+                "warnings": self.warnings,
+                "tool_errors": self.tool_errors,
+                "unlinked_skills": self.unlinked_skills,
+                "drafts": [
+                    {"path": draft.path, "type": draft.note_type, "title": draft.title,
+                     "metadata": dict(draft.metadata), "body": draft.body}
+                    for draft in self.drafts
+                ],
+            },
+        }
+
+
+def _entries(item: AgentItem, task: Task, run_id: str, day: date) -> list[DedupeEntry]:
+    return [
+        DedupeEntry(task=task.id, day=day, kind=kind, key_hash=key_hash(key), run_id=run_id)
+        for kind, key in item_keys(item, task.dedupe.keys)
+    ]
+
+
+def _within(path: str, folder: str) -> bool:
+    parts, base = PurePosixPath(path).parts, PurePosixPath(folder).parts
+    return len(parts) > len(base) and parts[: len(base)] == base
+
+
+def _iso(value: datetime | None) -> str | None:
+    return None if value is None else value.isoformat(timespec="seconds")

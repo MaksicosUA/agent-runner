@@ -91,6 +91,13 @@ class VaultError(RunnerError):
     code = "vault_error"
 
 
+class TaskDisabled(RunnerError):
+    """A write run of a disabled task; disabled tasks accept only dry runs."""
+
+    code = "task_disabled"
+    exit_code = 2
+
+
 class TaskBusy(RunnerError):
     code = "task_busy"
 

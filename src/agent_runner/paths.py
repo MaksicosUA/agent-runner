@@ -1,6 +1,6 @@
 """Where the runner keeps its configuration and state.
 
-Configuration (tasks, prompts, models.yaml, api-token) and state (run journals, dedupe log, locks) live
+Configuration (tasks, prompts, models.yaml, runner.yaml, api-token) and state (run journals, dedupe log, locks) live
 outside the program tree and outside the Vault. Precedence: explicit argument, then environment override,
 then XDG base directory, then the home default. This module only computes paths; confinement of prompt
 paths is a separate check.
@@ -35,6 +35,10 @@ class RunnerPaths:
     @property
     def models_file(self) -> Path:
         return self.config_dir / "models.yaml"
+
+    @property
+    def runner_file(self) -> Path:
+        return self.config_dir / "runner.yaml"
 
     @property
     def token_file(self) -> Path:
