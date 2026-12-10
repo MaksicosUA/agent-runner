@@ -241,9 +241,12 @@ class ModelTurn:
 
 @dataclass(frozen=True, slots=True)
 class Source:
+    """After checking, `url` is the URL a web tool returned and `canonical_url` is SeekRelay's form of it."""
+
     url: str
     title: str
     published_at: str | None = None
+    canonical_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

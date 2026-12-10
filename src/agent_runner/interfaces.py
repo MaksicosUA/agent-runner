@@ -81,6 +81,15 @@ class VaultGateway(Protocol):
         """File names (without .md) of every note in the Vault, for Vault-wide unique names."""
         ...
 
+    def list_notes(self) -> Mapping[str, str]:
+        """Every note in the Vault: Vault-relative path to knowledge-service note state."""
+        ...
+
+    @property
+    def obsidian_prefix(self) -> tuple[str, ...]:
+        """Path of the Vault inside the Obsidian root, the first segments of a canonical wikilink."""
+        ...
+
     def create_note(self, draft: NoteDraft, *, scopes: Sequence[str]) -> CreatedNote: ...
 
     def archive_note(

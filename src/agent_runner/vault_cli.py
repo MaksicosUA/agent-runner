@@ -58,6 +58,8 @@ class KnowledgeServiceCLI:
             raise ValueError("vault_root must be an absolute path")
         if self.obsidian_root is not None and not self.obsidian_root.is_absolute():
             raise ValueError("obsidian_root must be an absolute path")
+        if self.obsidian_root is not None and not self.vault_root.is_relative_to(self.obsidian_root):
+            raise ValueError("vault_root must be inside obsidian_root")
 
     # --- reads --------------------------------------------------------------------------------------
 
@@ -101,11 +103,23 @@ class KnowledgeServiceCLI:
         raise VaultError("too many notes for one query", code="too_many_results")
 
     def existing_basenames(self) -> frozenset[str]:
+        return frozenset(PurePosixPath(path).stem for path in self.list_notes())
+
+    def list_notes(self) -> dict[str, str]:
         rows = self._run("list", [], read_exit_codes=(0, 1))
         try:
-            return frozenset(PurePosixPath(row["path"]).stem for row in rows)
+            notes = {row["path"]: row["state"] for row in rows}
         except (KeyError, TypeError):
             raise VaultError("knowledge-service list returned an unexpected shape", code="invalid_output") from None
+        if not all(isinstance(path, str) and isinstance(state, str) for path, state in notes.items()):
+            raise VaultError("knowledge-service list returned an unexpected shape", code="invalid_output")
+        return notes
+
+    @property
+    def obsidian_prefix(self) -> tuple[str, ...]:
+        # knowledge-service uses the parent of the Vault when --obsidian-root is not given.
+        root = self.obsidian_root if self.obsidian_root is not None else self.vault_root.parent
+        return self.vault_root.relative_to(root).parts
 
     # --- writes -------------------------------------------------------------------------------------
 

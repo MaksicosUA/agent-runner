@@ -337,6 +337,13 @@ class DigestTests(unittest.TestCase):
         self.assertIn("## Примітки агента\n—\n", draft.body)
         self.assertEqual(draft.metadata["related"], [])
 
+    def test_unlinked_skills_are_named(self):
+        draft = render_digest(self.ctx, created=[], rejected=[], archived=[], run_notes="", names=NameRegistry([]),
+                              unlinked_skills=["Python", "Machine\nlearning"])
+        self.assertIn(
+            "## Профіль навичок\nНотатки навичок не знайдено, навички записано без посилань:\n"
+            "- Python\n- Machine learning\n\n## Примітки агента", draft.body)
+
     def test_second_digest_suffix(self):
         names = NameRegistry([])
         render_digest(self.ctx, created=[], rejected=[], archived=[], run_notes="", names=names)

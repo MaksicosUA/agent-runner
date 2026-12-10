@@ -61,6 +61,11 @@ class OutputInvalid(RunnerError):
 
     code = "output_invalid"
 
+    def __init__(self, message: str, *, problems: tuple[str, ...] = (), code: str | None = None) -> None:
+        super().__init__(message, code=code)
+        # JSON paths and schema rules only, never values: safe for the run journal.
+        self.problems = tuple(problems)
+
 
 class ToolCallError(RunnerError):
     """A web tool call failed; the code comes from the seekrelay-mcp contract."""

@@ -2,7 +2,7 @@
 
 Регулярні завдання агента за розкладом. Агент шукає в інтернеті через SeekRelay і зіставляє знахідки з профілем навичок. Перевірений результат записується в Knowledge Vault окремими нотатками для читання в Obsidian і подальшої індексації RAG.
 
-**Стан:** етап A3, каркас пакета (A3-0). Команди зареєстровано, їхня логіка з’являється в наступних задачах A3.
+**Стан:** етап A3. Готові каркас, конфігурація, промпти, розклад, адаптер Vault, рендер і перевірка відповіді агента (A3-0…A3-6). Команди зареєстровано, їхня логіка з’являється в наступних задачах A3.
 
 - [Специфікація](docs/specification.md)
 - [Дорожня карта](docs/roadmap.md)
@@ -27,7 +27,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover -
 
 | Шлях | Зміст |
 | --- | --- |
-| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors`, `config` (завдання й `models.yaml`), `prompts` (читання промпту лише з `prompts/`), `schedule` (cron), `render` (нотатки й зведення), `vault_cli` (Vault через CLI `knowledge-service`) |
+| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors`, `config` (завдання й `models.yaml`), `prompts` (читання промпту лише з `prompts/`), `schedule` (cron), `render` (нотатки й зведення), `vault_cli` (Vault через CLI `knowledge-service`), `sanitize` (нейтралізація тексту вебу), `ledger` (URL, повернені інструментами), `profile` (профіль навичок, перевірка на персональні дані, посилання на нотатки навичок), `answer` (перевірка відповіді агента й один повторний запит) |
 | `src/agent_runner/schemas/` | JSON-схеми завдання й відповіді агента, входять у пакет |
 | `tests/fixtures/vault/` | Синтетичний Vault: профіль навичок і дві машинні нотатки |
 | `tests/helpers.py` | `make_sandbox()` копіює Vault, приклади завдань і `models.yaml` у тимчасовий каталог |

@@ -221,6 +221,7 @@ def render_note(item: AgentItem, ctx: RunContext, names: NameRegistry) -> NoteDr
 def render_digest(
     ctx: RunContext, *, created: Sequence[str], rejected: Sequence[RejectedItem],
     archived: Sequence[ArchiveOutcome], run_notes: str, names: NameRegistry,
+    unlinked_skills: Sequence[str] = (),
 ) -> NoteDraft:
     stem = names.claim(f"{ctx.day.isoformat()} {ctx.task.id}")
     path = f"{ctx.task.output.digest.folder}/{stem}.md"
@@ -267,6 +268,12 @@ def render_digest(
     else:
         lines.append("—")
     lines.append("")
+    if unlinked_skills:
+        lines.append("## Профіль навичок")
+        lines.append("Нотатки навичок не знайдено, навички записано без посилань:")
+        for name in unlinked_skills:
+            lines.append(f"- {_one_line(name)}")
+        lines.append("")
     lines.append("## Примітки агента")
     if run_notes.strip():
         lines.append(run_notes)

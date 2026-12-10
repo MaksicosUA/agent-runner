@@ -96,6 +96,19 @@ class RealCliTests(unittest.TestCase):
             "2026-11-01 · Synthetic Engineer at Example Corp",
         }))
 
+    def test_list_notes_with_states(self):
+        self.assertEqual(self.vault.list_notes(), {
+            PROFILE_PATH: "draft",
+            OLD_RADAR: "registered",
+            OLD_JOB: "registered",
+        })
+
+    def test_obsidian_prefix(self):
+        self.assertEqual(self.vault.obsidian_prefix, ("KnowLedgeVault",))  # default: parent of the Vault
+        explicit = KnowledgeServiceCLI(command=self.vault.command, vault_root=self.sandbox.vault_root,
+                                       obsidian_root=self.sandbox.base)
+        self.assertEqual(explicit.obsidian_prefix, ("Obsidian", "KnowLedgeVault"))
+
     def test_find_notes_by_tag_and_dates(self):
         notes = self.vault.find_notes(tag="agent-task/tech-radar")
         self.assertEqual([note.path for note in notes], [OLD_RADAR])
@@ -251,7 +264,7 @@ FAKE_CLI = textwrap.dedent('''
         with open(record, "w", encoding="utf-8") as out:
             json.dump({"argv": sys.argv[1:], "env": sorted(os.environ), "stdin": sys.stdin.read()}, out)
     if mode == "list":
-        print(json.dumps([{"path": "a/B.md"}]))
+        print(json.dumps([{"path": "a/B.md", "state": "registered"}]))
     elif mode == "create":
         print(json.dumps({"path": "p", "note_id": "i", "revision": "r"}))
     elif mode == "sleep":
@@ -357,6 +370,7 @@ class ProcessTests(unittest.TestCase):
             {"command": (), "vault_root": self.sandbox.vault_root},
             {"command": (sys.executable,), "vault_root": Path("relative/vault")},
             {"command": (sys.executable,), "vault_root": self.sandbox.vault_root, "obsidian_root": Path("rel")},
+            {"command": (sys.executable,), "vault_root": self.sandbox.vault_root, "obsidian_root": Path("/elsewhere")},
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 KnowledgeServiceCLI(**kwargs)
