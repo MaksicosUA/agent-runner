@@ -2,14 +2,33 @@
 
 Регулярні завдання агента за розкладом. Агент шукає в інтернеті через SeekRelay і зіставляє знахідки з профілем навичок. Перевірений результат записується в Knowledge Vault окремими нотатками для читання в Obsidian і подальшої індексації RAG.
 
-**Стан:** етап A0. Є специфікація, схеми й приклади, коду ще немає.
+**Стан:** етап A3, каркас пакета (A3-0). Команди зареєстровано, їхня логіка з’являється в наступних задачах A3.
 
 - [Специфікація](docs/specification.md)
 - [Дорожня карта](docs/roadmap.md)
 - [Контракт seekrelay-mcp](docs/seekrelay-mcp-contract.md) — інструменти, поля, помилки для етапу A1
 - [Інтеграція з n8n](docs/n8n-integration.md) — проєкт схеми, реалізація в A3 і A5
 - [Контракт HTTP API раннера](docs/runner-api-contract.md) — `agent-runner serve` для n8n
-- Схеми: [завдання](schemas/task.schema.json), [відповідь агента](schemas/agent-output.schema.json)
+- Схеми: [завдання](src/agent_runner/schemas/task.schema.json), [відповідь агента](src/agent_runner/schemas/agent-output.schema.json)
 - Приклади: [tech-radar](examples/tasks/tech-radar.yaml), [jobs](examples/tasks/jobs.yaml), [промпти](examples/prompts/), [синтетичний профіль](examples/profile.md)
 
 Робочі завдання, промпти й профілі моделей зберігаються в `~/.config/pkams-agent-runner/`, стан і журнали — в `~/.local/state/pkams-agent-runner/`. У цьому каталозі лише код, схеми та синтетичні приклади.
+
+## Розробка
+
+Python 3.12+. Окреме середовище `agent-runner/.venv`. Точні версії залежностей — у `constraints.txt`.
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -c constraints.txt -e .
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover -v
+```
+
+| Шлях | Зміст |
+| --- | --- |
+| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors` |
+| `src/agent_runner/schemas/` | JSON-схеми завдання й відповіді агента, входять у пакет |
+| `tests/fixtures/vault/` | Синтетичний Vault: профіль навичок і дві машинні нотатки |
+| `tests/helpers.py` | `make_sandbox()` копіює Vault, приклади завдань і `models.yaml` у тимчасовий каталог |
+
+Тести не звертаються до мережі, реального Vault і каталогів `~/.config` та `~/.local/state`.

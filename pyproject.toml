@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pkams-agent-runner"
+version = "0.1.0.dev0"
+description = "Agent Feeds: scheduled agent tasks that write vetted notes into the PK & AMS Knowledge Vault"
+readme = "README.md"
+requires-python = ">=3.12"
+# mcp is a hard dependency: the runner is an MCP host, and its tests must never be skipped for a missing extra.
+# The HTTP client for the model adapters is chosen in A3-8 (mcp 2.3.0 already brings httpx2).
+dependencies = [
+    "mcp==2.3.0",
+    "jsonschema>=4.26,<5",
+    "pyyaml>=6.0.1,<7",
+]
+
+[project.scripts]
+agent-runner = "agent_runner.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"agent_runner.schemas" = ["*.json"]

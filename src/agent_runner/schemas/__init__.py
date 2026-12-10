@@ -1,0 +1,17 @@
+"""JSON schemas shipped with the package: the task file and the only answer the agent may return."""
+
+from importlib.resources import files
+import json
+from typing import Any
+
+
+TASK_SCHEMA = "task.schema.json"
+AGENT_OUTPUT_SCHEMA = "agent-output.schema.json"
+_KNOWN = frozenset({TASK_SCHEMA, AGENT_OUTPUT_SCHEMA})
+
+
+def load_schema(name: str) -> dict[str, Any]:
+    """Return a fresh copy of a packaged schema. Only the known names are accepted."""
+    if name not in _KNOWN:
+        raise ValueError(f"unknown schema: {name!r}")
+    return json.loads(files(__name__).joinpath(name).read_text(encoding="utf-8"))

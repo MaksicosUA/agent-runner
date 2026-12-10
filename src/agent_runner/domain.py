@@ -1,0 +1,349 @@
+"""Immutable value objects shared by the runner stages.
+
+Field names follow task.schema.json, agent-output.schema.json and docs/runner-api-contract.md, so that
+loaders and renderers map one to one. Nothing here does I/O or validation beyond types.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, Literal
+
+
+class ToolName(StrEnum):
+    WEB_SEARCH = "web_search"
+    WEB_EXTRACT = "web_extract"
+
+
+class RunStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    PARTIAL = "partial"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class RunReason(StrEnum):
+    MANUAL = "manual"
+    MCP_DEBUG = "mcp_debug"
+    SCHEDULE = "schedule"
+    CATCH_UP = "catch_up"
+
+
+class RejectReason(StrEnum):
+    """Why a proposed item was not written (journal `rejected[].reason`)."""
+
+    UNKNOWN_SOURCE = "unknown_source"
+    DUPLICATE = "duplicate"
+    SCHEMA = "schema"
+    SKILL_NOT_IN_PROFILE = "skill_not_in_profile"
+    LIMIT = "limit"
+
+
+# --- Task file (task.schema.json) -------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class SearchBounds:
+    """Bounds the runner imposes on every web_search call. The model may narrow them, never widen."""
+
+    time_range: Literal["day", "week", "month", "year"] | None = None
+    topic: Literal["general", "news"] | None = None
+    depth: Literal["basic", "advanced"] | None = None
+    language: str | None = None
+    country: str | None = None
+    max_results: int | None = None
+    include_domains: tuple[str, ...] = ()
+    exclude_domains: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    max_items: int
+    max_searches: int
+    min_items: int = 0
+    max_extracts: int = 0
+    max_turns: int = 20
+    max_runtime_seconds: int = 900
+    max_total_tokens: int = 200_000
+
+
+@dataclass(frozen=True, slots=True)
+class DigestSpec:
+    enabled: bool
+    folder: str = "08_daily/agent-feeds"
+
+
+@dataclass(frozen=True, slots=True)
+class OutputSpec:
+    note_type: Literal["research", "inbox", "knowledge", "idea"]
+    status: str
+    folder: str
+    tags: tuple[str, ...] = ()
+    projects: tuple[str, ...] = ()
+    digest: DigestSpec = DigestSpec(enabled=False)
+
+
+@dataclass(frozen=True, slots=True)
+class DedupeSpec:
+    keys: tuple[str, ...]
+    window_days: int
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionSpec:
+    days: int | None
+    archive_folder: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ContextSpec:
+    profile: str | None
+    history_days: int
+
+
+@dataclass(frozen=True, slots=True)
+class Task:
+    """A validated task file. `prompt` is kept as written; it is resolved and confined separately."""
+
+    id: str
+    title: str
+    enabled: bool
+    schedule: str
+    timezone: str
+    model: str
+    prompt: str
+    context: ContextSpec
+    tools: frozenset[ToolName]
+    search: SearchBounds
+    limits: Limits
+    output: OutputSpec
+    dedupe: DedupeSpec
+    retention: RetentionSpec
+    source_path: Path
+
+
+# --- models.yaml ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ModelProfile:
+    """One entry of models.yaml. Holds the name of the key variable, never the key itself."""
+
+    name: str
+    provider: Literal["openai-compatible", "anthropic"]
+    model: str
+    base_url: str | None = None
+    structured_output: Literal["json_schema", "json_object"] | None = None
+    max_output_tokens: int | None = None
+    api_key_env: str | None = None
+
+
+# --- Skills profile note --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Skill:
+    name: str
+    level: str
+    note_link: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SkillsProfile:
+    skills: tuple[Skill, ...]
+    goals: str
+    search_constraints: str
+
+    def skill_names(self) -> frozenset[str]:
+        return frozenset(skill.name for skill in self.skills)
+
+
+# --- Web tools (seekrelay-mcp) ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    url: str
+    canonical_url: str
+    title: str
+    snippet: str = ""
+    published_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SearchResult:
+    """`llm_text` goes to the model and is untrusted; `hits` feed the runner's URL ledger."""
+
+    hits: tuple[SearchHit, ...]
+    llm_text: str
+    provider: str = ""
+    executed_query: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractedPage:
+    url: str
+    canonical_url: str
+    chars: int = 0
+    truncated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractResult:
+    pages: tuple[ExtractedPage, ...]
+    failed_urls: tuple[str, ...]
+    llm_text: str
+    provider: str = ""
+
+
+# --- Model conversation -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    name: str
+    description: str
+    input_schema: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ChatMessage:
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str
+    tool_calls: tuple[ToolCall, ...] = ()
+    tool_call_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ModelTurn:
+    """One model response: either tool calls or a final text answer, plus token usage."""
+
+    text: str | None
+    tool_calls: tuple[ToolCall, ...]
+    tokens_in: int
+    tokens_out: int
+    stop_reason: str
+
+
+# --- Agent answer (agent-output.schema.json) --------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    url: str
+    title: str
+    published_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AgentItem:
+    title: str
+    summary: str
+    relevance: str
+    skills_match: tuple[str, ...]
+    skills_gap: tuple[str, ...]
+    facts: Mapping[str, str]
+    sources: tuple[Source, ...]
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AgentOutput:
+    items: tuple[AgentItem, ...]
+    run_notes: str
+
+
+@dataclass(frozen=True, slots=True)
+class RejectedItem:
+    title: str
+    reason: RejectReason
+    detail: str = ""
+
+
+# --- Vault ------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class VaultNote:
+    """A note listed from the Vault: enough for dedupe, retention and archive checks."""
+
+    path: str
+    title: str
+    created: date
+    revision: str
+    status: str = ""
+    sources: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class NoteDraft:
+    """A rendered note ready for `knowledge-service create --metadata`."""
+
+    path: str
+    note_type: str
+    title: str
+    author: str
+    metadata: Mapping[str, Any]
+    body: str
+
+
+@dataclass(frozen=True, slots=True)
+class CreatedNote:
+    path: str
+    note_id: str
+    revision: str
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveOutcome:
+    path: str
+    archived: bool
+    target: str | None = None
+    blocked_reason: str | None = None
+
+
+# --- Runs -------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class RunSummary:
+    searches: int = 0
+    extracts: int = 0
+    turns: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    duration_s: int = 0
+    items_proposed: int = 0
+    items_accepted: int = 0
+    items_rejected: int = 0
+    notes_created: int = 0
+    notes_archived: int = 0
+    archive_blocked: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RunRecord:
+    run_id: str
+    task: str
+    status: RunStatus
+    dry_run: bool
+    reason: RunReason
+    model: str
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    summary: RunSummary = field(default_factory=RunSummary)
+    notes: tuple[str, ...] = ()
+    digest_path: str | None = None
+    error: str | None = None

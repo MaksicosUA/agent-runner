@@ -1,0 +1,12 @@
+# Synthetic model profiles for tests. The base_url points to the discard port and is never reached:
+# tests inject a fake ModelClient.
+local-qwen:
+  provider: openai-compatible
+  base_url: http://127.0.0.1:9/v1
+  model: synthetic-model
+  structured_output: json_schema
+  max_output_tokens: 4096
+claude:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  api_key_env: PKAMS_AGENT_RUNNER_TEST_UNSET_KEY

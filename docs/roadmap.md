@@ -19,7 +19,7 @@ A1 і A2 незалежні й можуть іти паралельно.
 ## A0 · Специфікація
 
 - [Специфікація](specification.md): компоненти, потік запуску, контракти, формат нотатки, режим обмеженого записувача, безпека.
-- Схеми: [task.schema.json](../schemas/task.schema.json) і [agent-output.schema.json](../schemas/agent-output.schema.json).
+- Схеми: [task.schema.json](../src/agent_runner/schemas/task.schema.json) і [agent-output.schema.json](../src/agent_runner/schemas/agent-output.schema.json).
 - Приклади: два завдання, два промпти, синтетичний профіль.
 - Правила: доповнено AGENTS.md проєкту. Розділ для AGENTS.md Vault підготовлено в [vault-agents-section.md](vault-agents-section.md). Його вносить користувач до початку A4.
 
@@ -78,8 +78,8 @@ A1 і A2 незалежні й можуть іти паралельно.
 
 Пакет `agent-runner`, Python 3.12. Залежності:
 
-- клієнт MCP SDK;
-- `httpx`;
+- клієнт MCP SDK (`mcp==2.3.0`, обов’язкова залежність);
+- HTTP-клієнт для адаптерів моделей — вибір в A3-8, бо `mcp` 2.3.0 уже встановлює `httpx2`;
 - `pyyaml`;
 - `jsonschema`.
 

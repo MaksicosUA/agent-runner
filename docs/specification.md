@@ -85,7 +85,7 @@ systemd timer ──►   │ tick → завдання.yaml → контекс�
 
 ### Файл завдання
 
-Схема: [task.schema.json](../schemas/task.schema.json). Приклади: [tech-radar.yaml](../examples/tasks/tech-radar.yaml), [jobs.yaml](../examples/tasks/jobs.yaml).
+Схема: [task.schema.json](../src/agent_runner/schemas/task.schema.json). Приклади: [tech-radar.yaml](../examples/tasks/tech-radar.yaml), [jobs.yaml](../examples/tasks/jobs.yaml).
 
 | Розділ | Зміст |
 | --- | --- |
@@ -137,7 +137,7 @@ claude:
 
 ### Відповідь агента
 
-Схема: [agent-output.schema.json](../schemas/agent-output.schema.json).
+Схема: [agent-output.schema.json](../src/agent_runner/schemas/agent-output.schema.json).
 
 ```json
 {

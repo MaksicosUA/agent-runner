@@ -5,3 +5,6 @@ __pycache__/
 .workflow/
 .env
 .env.*
+*.egg-info/
+build/
+dist/
