@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pkams.local/agent-runner/task.schema.json",
+  "title": "Agent Feeds task",
+  "description": "One scheduled agent task. The runner applies these bounds; the model cannot widen them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "title", "enabled", "schedule", "model", "prompt", "context", "tools", "search", "limits", "output", "dedupe", "retention"],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 80},
+    "enabled": {"type": "boolean"},
+    "schedule": {
+      "description": "Five-field cron expression: minute hour day-of-month month day-of-week.",
+      "type": "string",
+      "pattern": "^\\S+( \\S+){4}$"
+    },
+    "timezone": {"type": "string", "default": "Europe/Kyiv", "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$"},
+    "model": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"},
+    "prompt": {"type": "string", "description": "Path relative to the task file.", "pattern": "^[^/\\\\][^\\\\]*\\.md$"},
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "history_days"],
+      "properties": {
+        "profile": {"type": ["string", "null"], "description": "Vault-relative path of the skills profile note.", "pattern": "^[^/].*\\.md$"},
+        "history_days": {"type": "integer", "minimum": 0, "maximum": 365}
+      }
+    },
+    "tools": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"enum": ["web_search", "web_extract"]}
+    },
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "time_range": {"enum": ["day", "week", "month", "year", null]},
+        "topic": {"enum": ["general", "news"]},
+        "depth": {"enum": ["basic", "advanced"]},
+        "language": {"type": "string", "pattern": "^[a-z]{2}$"},
+        "country": {"type": "string", "pattern": "^[a-z]{2}$"},
+        "max_results": {"type": "integer", "minimum": 1, "maximum": 20},
+        "include_domains": {"$ref": "#/$defs/domains"},
+        "exclude_domains": {"$ref": "#/$defs/domains"}
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_items", "max_searches"],
+      "properties": {
+        "min_items": {"type": "integer", "minimum": 0, "maximum": 20, "default": 0},
+        "max_items": {"type": "integer", "minimum": 1, "maximum": 20},
+        "max_searches": {"type": "integer", "minimum": 1, "maximum": 50},
+        "max_extracts": {"type": "integer", "minimum": 0, "maximum": 20, "default": 0},
+        "max_turns": {"type": "integer", "minimum": 1, "maximum": 60, "default": 20},
+        "max_runtime_seconds": {"type": "integer", "minimum": 30, "maximum": 3600, "default": 900},
+        "max_total_tokens": {"type": "integer", "minimum": 1000, "maximum": 2000000, "default": 200000}
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["note_type", "status", "folder"],
+      "properties": {
+        "note_type": {"enum": ["research", "inbox", "knowledge", "idea"]},
+        "status": {"type": "string", "description": "Must be a valid initial status for note_type in Vault standard 1.0."},
+        "folder": {
+          "type": "string",
+          "description": "Vault-relative folder. Must contain the agent-feeds segment and lie outside 09_archive.",
+          "pattern": "^(00_inbox|01_ideas|04_research|05_knowledge)/agent-feeds/[a-z0-9][a-z0-9-]*$"
+        },
+        "tags": {"$ref": "#/$defs/tags"},
+        "projects": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {"type": "string", "pattern": "^\\[\\[[^\\[\\]|\\r\\n]+\\]\\]$"}
+        },
+        "digest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "folder": {"const": "08_daily/agent-feeds"}
+          }
+        }
+      },
+      "allOf": [
+        {"if": {"properties": {"note_type": {"const": "research"}}}, "then": {"properties": {"status": {"enum": ["planned", "in_progress", "completed"]}}}},
+        {"if": {"properties": {"note_type": {"const": "inbox"}}}, "then": {"properties": {"status": {"enum": ["new"]}}}},
+        {"if": {"properties": {"note_type": {"const": "knowledge"}}}, "then": {"properties": {"status": {"enum": ["draft"]}}}},
+        {"if": {"properties": {"note_type": {"const": "idea"}}}, "then": {"properties": {"status": {"enum": ["new"]}}}}
+      ]
+    },
+    "dedupe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keys", "window_days"],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^(url|title|fact:[a-z_]{1,32})$"}
+        },
+        "window_days": {"type": "integer", "minimum": 1, "maximum": 3650}
+      }
+    },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["days"],
+      "properties": {
+        "days": {"type": ["integer", "null"], "minimum": 1, "maximum": 3650},
+        "archive_folder": {"type": "string", "pattern": "^09_archive/agent-feeds/[a-z0-9][a-z0-9-]*$"}
+      },
+      "if": {"properties": {"days": {"type": "integer"}}},
+      "then": {"required": ["days", "archive_folder"]}
+    }
+  },
+  "$defs": {
+    "domains": {
+      "type": "array",
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^([a-z0-9-]+\\.)+[a-z]{2,}$"}
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9/_-]{0,39}$"}
+    }
+  }
+}

@@ -1,0 +1,41 @@
+# Приклад. Робочі завдання зберігаються в ~/.config/pkams-agent-runner/tasks/.
+schema_version: "1"
+id: tech-radar
+title: Радар технологій AI-інженерії
+enabled: true
+schedule: "0 9 * * *"
+timezone: Europe/Kyiv
+model: local-qwen
+prompt: ../prompts/tech-radar.md
+context:
+  profile: 05_knowledge/profile/Профіль навичок.md
+  history_days: 180
+tools: [web_search, web_extract]
+search:
+  time_range: week
+  topic: general
+  language: en
+  max_results: 10
+  exclude_domains: [pinterest.com]
+limits:
+  min_items: 3
+  max_items: 5
+  max_searches: 12
+  max_extracts: 5
+  max_turns: 20
+  max_runtime_seconds: 900
+  max_total_tokens: 200000
+output:
+  note_type: research
+  status: planned
+  folder: 04_research/agent-feeds/tech-radar
+  tags: [ai-engineering, learning]
+  projects: []
+  digest:
+    enabled: true
+    folder: 08_daily/agent-feeds
+dedupe:
+  keys: [url, title]
+  window_days: 365
+retention:
+  days: null

@@ -1,0 +1,40 @@
+# Приклад. Робочі завдання зберігаються в ~/.config/pkams-agent-runner/tasks/.
+schema_version: "1"
+id: jobs
+title: Вакансії під мій стек
+enabled: false
+schedule: "30 9 * * 1-5"
+timezone: Europe/Kyiv
+model: local-qwen
+prompt: ../prompts/jobs.md
+context:
+  profile: 05_knowledge/profile/Профіль навичок.md
+  history_days: 60
+tools: [web_search, web_extract]
+search:
+  time_range: week
+  topic: general
+  max_results: 15
+limits:
+  min_items: 0
+  max_items: 10
+  max_searches: 20
+  max_extracts: 10
+  max_turns: 30
+  max_runtime_seconds: 1200
+  max_total_tokens: 300000
+output:
+  note_type: inbox
+  status: new
+  folder: 00_inbox/agent-feeds/jobs
+  tags: [jobs]
+  projects: []
+  digest:
+    enabled: true
+    folder: 08_daily/agent-feeds
+dedupe:
+  keys: [url, "fact:company_title"]
+  window_days: 60
+retention:
+  days: 30
+  archive_folder: 09_archive/agent-feeds/jobs
