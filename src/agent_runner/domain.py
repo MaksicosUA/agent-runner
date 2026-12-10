@@ -212,9 +212,13 @@ class ToolSpec:
 
 @dataclass(frozen=True, slots=True)
 class ToolCall:
+    """A tool call as the model sent it. `invalid_arguments` marks arguments that were not a JSON object;
+    then `arguments` is empty and the loop answers with a tool error instead of calling the tool."""
+
     id: str
     name: str
     arguments: Mapping[str, Any]
+    invalid_arguments: bool = False
 
 
 @dataclass(frozen=True, slots=True)

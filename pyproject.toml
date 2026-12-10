@@ -9,9 +9,10 @@ description = "Agent Feeds: scheduled agent tasks that write vetted notes into t
 readme = "README.md"
 requires-python = ">=3.12"
 # mcp is a hard dependency: the runner is an MCP host, and its tests must never be skipped for a missing extra.
-# The HTTP client for the model adapters is chosen in A3-8 (mcp 2.3.0 already brings httpx2).
+# httpx2 serves the model adapters (A3-8); mcp 2.3.0 already depends on it, so it adds no package.
 dependencies = [
     "mcp==2.3.0",
+    "httpx2>=2.18,<3",
     "jsonschema>=4.26,<5",
     "pyyaml>=6.0.1,<7",
 ]

@@ -23,7 +23,8 @@ Diff задачі: `git diff <база>..<кінець>` у `agent-runner/`. Я�
 | A3-4 адаптер CLI `knowledge-service` | `33f0a7e` | `946aa19` | `src/agent_runner/vault_cli.py`, `src/agent_runner/domain.py`, `src/agent_runner/interfaces.py`, `tests/test_vault_cli.py`, `tests/helpers.py` | Claude | — (власна робота) | чекає |
 | A3-5 рендер нотаток і зведення | `946aa19` | `738cb13` | `src/agent_runner/render.py`, `tests/test_render.py` | Qwen, 1 раунд доробки, добивка Claude (`test_different_paths` без setUp) | ПРИЙНЯТИ | чекає |
 | A3-6 перевірка відповіді, облік URL, профіль, нейтралізація | `738cb13` | `3133d7b` | `src/agent_runner/{answer,ledger,profile,sanitize}.py`, `domain.py`, `errors.py`, `interfaces.py`, `vault_cli.py`, `render.py`, `tests/test_{answer,ledger,profile,sanitize,render,vault_cli}.py` | Claude | — (власна робота) | чекає |
-| A3-7 дедуплікація та журнал ключів | `3133d7b` | наступний коміт | `src/agent_runner/dedupe.py`, `tests/test_dedupe.py` | Qwen, 1 раунд доробки, добивка Claude (невживані імпорти, вкладений `try` в `append`) | ПРИЙНЯТИ | чекає |
+| A3-7 дедуплікація та журнал ключів | `3133d7b` | `0eb865b` | `src/agent_runner/dedupe.py`, `tests/test_dedupe.py` | Qwen, 1 раунд доробки, добивка Claude (невживані імпорти, вкладений `try` в `append`) | ПРИЙНЯТИ | чекає |
+| A3-8 адаптер OpenAI-сумісної моделі | `0eb865b` | наступний коміт | `src/agent_runner/{model_openai,models}.py`, `domain.py` (`ToolCall.invalid_arguments`), `pyproject.toml` (`httpx2`), `tests/test_model_openai.py` | Claude | — (власна робота) | чекає |
 
 Нові задачі A3 додаються в цю таблицю під час коміту. Для власних задач Claude, позначених «наступний коміт», кінець діапазону вписується разом із наступним рядком.
 
