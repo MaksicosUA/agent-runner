@@ -73,6 +73,12 @@ class ToolCallError(RunnerError):
     code = "tool_error"
 
 
+class SearchServerError(RunnerError):
+    """seekrelay-mcp could not be started or stopped answering. Unlike ToolCallError, the run fails."""
+
+    code = "search_server_failed"
+
+
 class ModelError(RunnerError):
     """The model server failed or returned an unusable response."""
 
