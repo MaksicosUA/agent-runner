@@ -6,7 +6,6 @@ The fixtures are copied, never used in place, so a test can write freely. The re
 
 from dataclasses import dataclass
 from pathlib import Path
-import shutil
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -48,15 +47,28 @@ def make_sandbox(test: unittest.TestCase) -> Sandbox:
 
     obsidian_root = base / "Obsidian"
     vault_root = obsidian_root / "KnowLedgeVault"
-    shutil.copytree(FIXTURES / "vault", vault_root)
+    _copy_contents(FIXTURES / "vault", vault_root)
     for folder in VAULT_FOLDERS:
         (vault_root / folder).mkdir(parents=True, exist_ok=True)
 
     config_dir = base / "config"
-    shutil.copytree(EXAMPLES / "tasks", config_dir / "tasks")
-    shutil.copytree(EXAMPLES / "prompts", config_dir / "prompts")
-    shutil.copy2(FIXTURES / "models.yaml", config_dir / "models.yaml")
+    _copy_contents(EXAMPLES / "tasks", config_dir / "tasks")
+    _copy_contents(EXAMPLES / "prompts", config_dir / "prompts")
+    (config_dir / "models.yaml").write_bytes((FIXTURES / "models.yaml").read_bytes())
 
     state_dir = base / "state"
     state_dir.mkdir()
     return Sandbox(base, obsidian_root, vault_root, RunnerPaths(config_dir=config_dir, state_dir=state_dir))
+
+
+def _copy_contents(source: Path, target: Path) -> None:
+    """Copy bytes only. shutil.copytree also copies extended attributes (ACLs of the project disk), and
+    knowledge-service rightly refuses to publish files that inherit them."""
+    target.mkdir(parents=True, exist_ok=True)
+    for entry in sorted(source.rglob("*")):
+        destination = target / entry.relative_to(source)
+        if entry.is_dir():
+            destination.mkdir(parents=True, exist_ok=True)
+        else:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(entry.read_bytes())

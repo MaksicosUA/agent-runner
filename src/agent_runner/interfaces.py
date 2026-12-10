@@ -67,11 +67,14 @@ class VaultGateway(Protocol):
     """
 
     def read_note(self, path: str) -> str:
-        """Full Markdown text of one note."""
+        """Markdown body of one valid note (without YAML)."""
         ...
 
-    def list_notes(self, folder: str, *, created_since: date | None = None) -> Sequence[VaultNote]:
-        """Notes under `folder`, optionally only those created on or after `created_since`."""
+    def find_notes(
+        self, *, tag: str, created_from: date | None = None, created_to: date | None = None,
+        include_archived: bool = True,
+    ) -> Sequence[VaultNote]:
+        """Notes carrying `tag`, created within the inclusive date bounds."""
         ...
 
     def existing_basenames(self) -> frozenset[str]:

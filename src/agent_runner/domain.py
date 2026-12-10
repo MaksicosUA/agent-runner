@@ -276,14 +276,22 @@ class RejectedItem:
 
 @dataclass(frozen=True, slots=True)
 class VaultNote:
-    """A note listed from the Vault: enough for dedupe, retention and archive checks."""
+    """A note found by a filtered Vault query: enough for history titles, retention and archiving.
+
+    knowledge-service search does not return `created` or `sources`; date bounds are applied by the query
+    itself, and URLs for dedupe come from the runner's own dedupe log.
+    """
 
     path: str
     title: str
-    created: date
     revision: str
-    status: str = ""
-    sources: tuple[str, ...] = ()
+    note_type: str
+    status: str
+    note_id: str | None = None
+
+    @property
+    def archived(self) -> bool:
+        return self.path.startswith("09_archive/")
 
 
 @dataclass(frozen=True, slots=True)

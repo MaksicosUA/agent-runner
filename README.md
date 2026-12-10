@@ -27,9 +27,9 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover -
 
 | Шлях | Зміст |
 | --- | --- |
-| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors`, `config` (завдання й `models.yaml`), `prompts` (читання промпту лише з `prompts/`) |
+| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors`, `config` (завдання й `models.yaml`), `prompts` (читання промпту лише з `prompts/`), `schedule` (cron), `vault_cli` (Vault через CLI `knowledge-service`) |
 | `src/agent_runner/schemas/` | JSON-схеми завдання й відповіді агента, входять у пакет |
 | `tests/fixtures/vault/` | Синтетичний Vault: профіль навичок і дві машинні нотатки |
 | `tests/helpers.py` | `make_sandbox()` копіює Vault, приклади завдань і `models.yaml` у тимчасовий каталог |
 
-Тести не звертаються до мережі, реального Vault і каталогів `~/.config` та `~/.local/state`.
+Тести не звертаються до мережі, реального Vault і каталогів `~/.config` та `~/.local/state`. Тести адаптера Vault запускають справжній CLI з `../knowledge-service/.venv` (або з `PKAMS_TEST_KS_ROOT`) на копії синтетичного Vault; без нього ці тести пропускаються.
