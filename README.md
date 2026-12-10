@@ -27,7 +27,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover -
 
 | Шлях | Зміст |
 | --- | --- |
-| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors` |
+| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors`, `config` (завдання й `models.yaml`), `prompts` (читання промпту лише з `prompts/`) |
 | `src/agent_runner/schemas/` | JSON-схеми завдання й відповіді агента, входять у пакет |
 | `tests/fixtures/vault/` | Синтетичний Vault: профіль навичок і дві машинні нотатки |
 | `tests/helpers.py` | `make_sandbox()` копіює Vault, приклади завдань і `models.yaml` у тимчасовий каталог |
