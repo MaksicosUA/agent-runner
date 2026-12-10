@@ -1,8 +1,6 @@
 """Builds the ModelClient for a models.yaml profile.
 
-Keys are read from the environment variable the profile names, never from models.yaml. The `anthropic`
-provider is accepted by the schema but has no adapter yet (deferred by the operator in A3-8): asking for
-it fails with `model_provider_unavailable` before any request is made.
+Keys are read from the environment variable the profile names, never from models.yaml.
 """
 
 import os
@@ -12,6 +10,8 @@ import httpx2
 
 from .domain import ModelProfile
 from .errors import ModelError
+from .interfaces import ModelClient
+from .model_anthropic import AnthropicClient
 from .model_openai import DEFAULT_READ_TIMEOUT, OpenAICompatibleClient
 
 
@@ -36,10 +36,16 @@ def make_model_client(
     environ: Mapping[str, str] | None = None,
     transport: httpx2.AsyncBaseTransport | None = None,
     read_timeout: float = DEFAULT_READ_TIMEOUT,
-) -> OpenAICompatibleClient:
+) -> ModelClient:
+    """The adapter for the profile's provider; the result also has `aclose()` and works as `async with`."""
+    if profile.provider == "anthropic":
+        api_key = resolve_api_key(profile, environ)
+        if api_key is None:
+            raise ModelError(f"model profile {profile.name} has no api_key_env", code="model_key_missing")
+        return AnthropicClient(profile, api_key=api_key, transport=transport, read_timeout=read_timeout)
     if profile.provider != "openai-compatible":
         raise ModelError(
-            f"provider {profile.provider} of model profile {profile.name} has no adapter yet",
+            f"provider {profile.provider} of model profile {profile.name} has no adapter",
             code="model_provider_unavailable",
         )
     return OpenAICompatibleClient(

@@ -341,12 +341,6 @@ class FactoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turn.text, "ok")
         self.assertEqual(server.requests[0].headers["authorization"], "Bearer sk-2")
 
-    def test_anthropic_has_no_adapter_yet(self):
-        claude = ModelProfile(name="claude", provider="anthropic", model="claude-sonnet-5-5", api_key_env="X")
-        with self.assertRaises(ModelError) as ctx:
-            make_model_client(claude, environ={"X": "key"})
-        self.assertEqual(ctx.exception.code, "model_provider_unavailable")
-
 
 if __name__ == "__main__":
     unittest.main()

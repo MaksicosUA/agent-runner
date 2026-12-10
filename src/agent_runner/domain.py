@@ -223,21 +223,36 @@ class ToolCall:
 
 @dataclass(frozen=True, slots=True)
 class ChatMessage:
+    """One conversation message in a provider-neutral form.
+
+    `replay` is copied unchanged from `ModelTurn.replay` into the assistant message that records that turn:
+    some providers (Anthropic thinking blocks) require their own content back, byte for byte. Only the
+    adapter that produced it reads it. `is_error` marks a tool message that reports a failed call.
+    """
+
     role: Literal["system", "user", "assistant", "tool"]
     content: str
     tool_calls: tuple[ToolCall, ...] = ()
     tool_call_id: str | None = None
+    replay: tuple[Any, ...] = ()
+    is_error: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class ModelTurn:
-    """One model response: either tool calls or a final text answer, plus token usage."""
+    """One model response: either tool calls or a final text answer, plus token usage.
+
+    `stop_reason` is one of end_turn, tool_use, max_tokens, refusal, other. `served_model` is the model
+    that actually answered when the provider reports it (a server-side fallback can change it).
+    """
 
     text: str | None
     tool_calls: tuple[ToolCall, ...]
     tokens_in: int
     tokens_out: int
     stop_reason: str
+    replay: tuple[Any, ...] = ()
+    served_model: str | None = None
 
 
 # --- Agent answer (agent-output.schema.json) --------------------------------------------------------

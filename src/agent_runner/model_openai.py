@@ -220,6 +220,7 @@ class OpenAICompatibleClient:
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             stop_reason=stop_reason,
+            served_model=payload["model"] if isinstance(payload.get("model"), str) and payload["model"] else None,
         )
 
     def _say(self, what: str) -> str:

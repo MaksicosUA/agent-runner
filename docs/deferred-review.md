@@ -24,7 +24,8 @@ Diff задачі: `git diff <база>..<кінець>` у `agent-runner/`. Я�
 | A3-5 рендер нотаток і зведення | `946aa19` | `738cb13` | `src/agent_runner/render.py`, `tests/test_render.py` | Qwen, 1 раунд доробки, добивка Claude (`test_different_paths` без setUp) | ПРИЙНЯТИ | чекає |
 | A3-6 перевірка відповіді, облік URL, профіль, нейтралізація | `738cb13` | `3133d7b` | `src/agent_runner/{answer,ledger,profile,sanitize}.py`, `domain.py`, `errors.py`, `interfaces.py`, `vault_cli.py`, `render.py`, `tests/test_{answer,ledger,profile,sanitize,render,vault_cli}.py` | Claude | — (власна робота) | чекає |
 | A3-7 дедуплікація та журнал ключів | `3133d7b` | `0eb865b` | `src/agent_runner/dedupe.py`, `tests/test_dedupe.py` | Qwen, 1 раунд доробки, добивка Claude (невживані імпорти, вкладений `try` в `append`) | ПРИЙНЯТИ | чекає |
-| A3-8 адаптер OpenAI-сумісної моделі | `0eb865b` | наступний коміт | `src/agent_runner/{model_openai,models}.py`, `domain.py` (`ToolCall.invalid_arguments`), `pyproject.toml` (`httpx2`), `tests/test_model_openai.py` | Claude | — (власна робота) | чекає |
+| A3-8 адаптер OpenAI-сумісної моделі | `0eb865b` | `e3c5340` | `src/agent_runner/{model_openai,models}.py`, `domain.py` (`ToolCall.invalid_arguments`), `pyproject.toml` (`httpx2`), `tests/test_model_openai.py` | Claude | — (власна робота) | чекає |
+| A3-8b адаптер Anthropic | `e3c5340` | наступний коміт | `src/agent_runner/{model_anthropic,models,model_openai}.py`, `domain.py` (`replay`, `is_error`, `served_model`), `pyproject.toml` (`anthropic`), `tests/test_model_{anthropic,openai}.py` | Claude | — (власна робота) | чекає |
 
 Нові задачі A3 додаються в цю таблицю під час коміту. Для власних задач Claude, позначених «наступний коміт», кінець діапазону вписується разом із наступним рядком.
 
