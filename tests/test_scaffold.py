@@ -15,9 +15,9 @@ from agent_runner.cli import HANDLERS, build_parser, main
 from agent_runner.domain import Limits, RunStatus, SkillsProfile, Skill
 from agent_runner.errors import ConfigError
 from agent_runner.paths import APP_NAME, ENV_CONFIG_DIR, ENV_STATE_DIR, RunnerPaths
-from agent_runner.schemas import AGENT_OUTPUT_SCHEMA, TASK_SCHEMA, load_schema
+from agent_runner.schemas import AGENT_OUTPUT_SCHEMA, MODELS_SCHEMA, TASK_SCHEMA, load_schema
 
-from tests.helpers import EXAMPLES, PROFILE_PATH, PROJECT_ROOT, VAULT_FOLDERS, make_sandbox
+from tests.helpers import EXAMPLES, FIXTURES, PROFILE_PATH, PROJECT_ROOT, VAULT_FOLDERS, make_sandbox
 
 
 SPEC_EXAMPLE_OUTPUT = {
@@ -93,7 +93,7 @@ class CliTests(unittest.TestCase):
 
 class SchemaTests(unittest.TestCase):
     def test_packaged_schemas_are_valid_draft_2020_12(self):
-        for name in (TASK_SCHEMA, AGENT_OUTPUT_SCHEMA):
+        for name in (TASK_SCHEMA, AGENT_OUTPUT_SCHEMA, MODELS_SCHEMA):
             with self.subTest(name=name):
                 Draft202012Validator.check_schema(load_schema(name))
 
@@ -127,6 +127,31 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual([error.message for error in validator.iter_errors(SPEC_EXAMPLE_OUTPUT)], [])
         broken = {**SPEC_EXAMPLE_OUTPUT, "extra": True}
         self.assertFalse(validator.is_valid(broken))
+
+
+    def test_models_fixture_matches_the_models_schema(self):
+        validator = Draft202012Validator(load_schema(MODELS_SCHEMA))
+        models = yaml.safe_load((FIXTURES / "models.yaml").read_text(encoding="utf-8"))
+        self.assertEqual([error.message for error in validator.iter_errors(models)], [])
+
+    def test_models_schema_rejects_unsafe_profiles(self):
+        validator = Draft202012Validator(load_schema(MODELS_SCHEMA))
+        local = {"provider": "openai-compatible", "base_url": "http://127.0.0.1:8342/v1", "model": "qwen"}
+        cloud = {"provider": "anthropic", "model": "claude-sonnet-5-5", "api_key_env": "ANTHROPIC_API_KEY"}
+        cases = {
+            "inline key": {"m": {**cloud, "api_key": "sk-secret"}},
+            "anthropic with base_url": {"m": {**cloud, "base_url": "https://proxy.example.org"}},
+            "anthropic without key env": {"m": {"provider": "anthropic", "model": "claude-sonnet-5-5"}},
+            "openai without base_url": {"m": {"provider": "openai-compatible", "model": "qwen"}},
+            "base_url with query": {"m": {**local, "base_url": "http://127.0.0.1:8342/v1?key=x"}},
+            "unknown provider": {"m": {**local, "provider": "other"}},
+            "bad profile name": {"Bad_Name": local},
+            "empty file": {},
+        }
+        for label, document in cases.items():
+            with self.subTest(case=label):
+                self.assertFalse(validator.is_valid(document))
+        self.assertTrue(validator.is_valid({"local": local, "claude": cloud}))
 
 
 class PathTests(unittest.TestCase):

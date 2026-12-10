@@ -1,4 +1,4 @@
-"""JSON schemas shipped with the package: the task file and the only answer the agent may return."""
+"""JSON schemas shipped with the package: task files, models.yaml and the only answer the agent may return."""
 
 from importlib.resources import files
 import json
@@ -7,7 +7,8 @@ from typing import Any
 
 TASK_SCHEMA = "task.schema.json"
 AGENT_OUTPUT_SCHEMA = "agent-output.schema.json"
-_KNOWN = frozenset({TASK_SCHEMA, AGENT_OUTPUT_SCHEMA})
+MODELS_SCHEMA = "models.schema.json"
+_KNOWN = frozenset({TASK_SCHEMA, AGENT_OUTPUT_SCHEMA, MODELS_SCHEMA})
 
 
 def load_schema(name: str) -> dict[str, Any]:

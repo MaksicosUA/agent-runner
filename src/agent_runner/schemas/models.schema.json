@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pkams.local/agent-runner/models.schema.json",
+  "title": "Agent Feeds model profiles",
+  "description": "models.yaml: profile name -> model profile. API keys are never stored here, only the name of the environment variable that holds them.",
+  "type": "object",
+  "minProperties": 1,
+  "maxProperties": 50,
+  "propertyNames": {"pattern": "^[a-z0-9][a-z0-9-]{0,39}$"},
+  "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["provider", "model"],
+    "properties": {
+      "provider": {"enum": ["openai-compatible", "anthropic"]},
+      "model": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\s]+$"},
+      "base_url": {"type": "string", "maxLength": 2048, "pattern": "^https?://[^\\s/?#]+(/[^\\s?#]*)?$"},
+      "structured_output": {"enum": ["json_schema", "json_object"]},
+      "max_output_tokens": {"type": "integer", "minimum": 256, "maximum": 65536},
+      "api_key_env": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"}
+    },
+    "allOf": [
+      {
+        "if": {"properties": {"provider": {"const": "openai-compatible"}}},
+        "then": {"required": ["base_url"]}
+      },
+      {
+        "if": {"properties": {"provider": {"const": "anthropic"}}},
+        "then": {"required": ["api_key_env"], "not": {"required": ["base_url"]}}
+      }
+    ]
+  }
+}
