@@ -7,8 +7,8 @@
 | A0 | Специфікація, схеми, приклади, правила | `agent-runner/`, AGENTS.md | Виконано 6 грудня 2026, крім правил Vault |
 | A1 | SearXNG і `seekrelay-mcp` | Репозиторій `seekrelay-mcp`, реалізує користувач | 0.1.1 перевірено 7 грудня 2026: обидва зауваження до сигналів закрито, лишається вікно запуску CPython до ~13 мс. Контракт: [seekrelay-mcp-contract.md](seekrelay-mcp-contract.md) |
 | A2 | Режим `--scoped-writer` і `create --metadata` | `knowledge-service` | Виконано 10 грудня 2026: 140 тестів, ядро в `main` (PR #2), документація й звіт у PR #3. [Звіт](../../knowledge-service/docs/a2-scoped-writer-report.md) |
-| A3 | Ядро раннера на синтетичному Vault | `agent-runner/` | У роботі: A3-0…A3-12 виконано |
-| A4 | `tech-radar` на реальному Vault | Конфігурація користувача | Після A3 |
+| A3 | Ядро раннера на синтетичному Vault | `agent-runner/` | Виконано 11 грудня 2026: A3-0…A3-13, [smoke-тест](a3-smoke-report.md) |
+| A4 | `tech-radar` на реальному Vault | Конфігурація користувача | Після A3. Спершу: контекст llama.cpp ≥ 32 тис. на слот і перевстановлений `knowledge-service` (знахідки 1–2 smoke-тесту) |
 | A5 | Розклад і `jobs` з архівуванням | systemd, `agent-runner/` | Після A4 |
 | A6 | Незалежне рев’ю й готовність для RAG | Звіт у корені PK & AMS | Після A5 |
 
