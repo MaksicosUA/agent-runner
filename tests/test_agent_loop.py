@@ -232,6 +232,15 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
             await loop(model).run(START)
         self.assertTrue(ctx.exception.problems)
 
+    async def test_cut_off_answer_is_truncated_not_retried(self):
+        for content in ("", '{"items": [{"title": "Lang'):
+            with self.subTest(content=content):
+                model = FakeModel(calls(search_call()), text(content, stop="max_tokens"))
+                with self.assertRaises(ModelError) as ctx:
+                    await loop(model).run(START)
+                self.assertEqual(ctx.exception.code, "model_output_truncated")
+                self.assertEqual(len(model.calls), 2)  # no retry request was sent
+
     async def test_refusal(self):
         model = FakeModel(text("I can't help with that.", stop="refusal"))
         with self.assertRaises(ModelError) as ctx:

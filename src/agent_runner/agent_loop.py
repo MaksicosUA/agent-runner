@@ -16,7 +16,8 @@ One run, step by step:
 
 Hard limits fail the run with BudgetExceeded and nothing is written: turns, total tokens, and run time.
 Every model and tool call is bounded by the time left, because a provider may ask to wait without limit
-(the anthropic SDK obeys Retry-After). A model refusal raises ModelError `model_refused`.
+(the anthropic SDK obeys Retry-After). A model refusal raises ModelError `model_refused`; an answer turn cut off
+by the output limit or the server context raises `model_output_truncated` instead of spending the retry.
 
 The assistant message of each turn carries `ModelTurn.replay` unchanged (Anthropic thinking blocks).
 """
@@ -142,6 +143,13 @@ class AgentLoop:
             ))
             if turn.stop_reason == "refusal":
                 raise ModelError("the model refused the task", code="model_refused")
+            if turn.stop_reason == "max_tokens" and not turn.tool_calls:
+                # A cut answer is incomplete JSON or empty (reasoning used the room): a retry hits the same limit.
+                raise ModelError(
+                    "the model's answer was cut off by its output limit or the server's context size; "
+                    "raise max_output_tokens in models.yaml or the context of the model server",
+                    code="model_output_truncated",
+                )
 
             if turn.tool_calls:
                 offered = {spec.name for spec in offer}
