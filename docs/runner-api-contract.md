@@ -56,7 +56,7 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
 
 ### `POST /tick`
 
-Резервний шлях для таймера systemd. Основний розклад задають Schedule Trigger у n8n ([n8n-integration.md](n8n-integration.md#31-workflow-завдань-af--tech-radar-af--jobs)). `/tick` застосовує поле `schedule` з файлів завдань, як `agent-runner tick`. Тіла немає. Раннер ставить у чергу всі завдання, чий останній слот ще не виконано. Для кожного завдання виконується лише останній пропущений слот, з `reason: "schedule"` або `"catch_up"`.
+Основний шлях розкладу: `AF · Pipeline` викликає `/tick` кожні 15 хвилин і при старті n8n ([n8n-integration.md](n8n-integration.md#31-af--pipeline--розклад-пропущені-запуски-сповіщення)). Таймер systemd з `agent-runner tick` — резервний варіант. `/tick` застосовує поле `schedule` з файлів завдань, як `agent-runner tick`. Тіла немає. Раннер ставить у чергу всі завдання, чий останній слот ще не виконано. Для кожного завдання виконується лише останній пропущений слот, з `reason: "schedule"` або `"catch_up"`.
 
 Відповідь `202`:
 
@@ -79,7 +79,7 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
 | `dry_run` | логічне | Типово **`true`**. Запис у Vault лише за явного `false`. |
 | `model` | рядок | Необов’язкове. Профіль із `models.yaml` замість профілю завдання. |
 | `reason` | рядок | `manual` (типово), `mcp_debug`, `schedule` або `catch_up`. Для `schedule` і `catch_up` потрібен явний `dry_run: false`. |
-| `if_older_than_h` | ціле 1–168 | Необов’язкове. Раннер пропускає запуск, якщо за останні N годин уже був успішний запуск цього завдання з `reason` `schedule` або `catch_up`. Використовує `AF · Catch-up`. |
+| `if_older_than_h` | ціле 1–168 | Необов’язкове. Раннер пропускає запуск, якщо за останні N годин уже був успішний запуск цього завдання з `reason` `schedule` або `catch_up`. Для разових запусків поза розкладом. `AF · Pipeline` не використовує: пропущені слоти наздоганяє `/tick`. |
 
 Вимкнене завдання приймає лише `dry_run: true`. Відповідь `202`:
 

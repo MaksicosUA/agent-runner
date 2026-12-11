@@ -9,13 +9,13 @@
 | A2 | Режим `--scoped-writer` і `create --metadata` | `knowledge-service` | Виконано 10 грудня 2026: 140 тестів, ядро в `main` (PR #2), документація й звіт у PR #3. [Звіт](../../knowledge-service/docs/a2-scoped-writer-report.md) |
 | A3 | Ядро раннера на синтетичному Vault | `agent-runner/` | Виконано 11 грудня 2026: A3-0…A3-13, [smoke-тест](a3-smoke-report.md) |
 | A4 | `tech-radar` на реальному Vault і `AF · Debug` у n8n | Конфігурація користувача, n8n | Після A3. `knowledge-service` перевстановлено 11 грудня 2026 (знахідка 2 smoke-тесту). Перед стартом: контекст llama.cpp ≥ 32 тис. на слот (знахідка 1) |
-| A5 | Розклад, `jobs` з архівуванням, хід запуску, workflow завдань і сповіщення | n8n, systemd, `agent-runner/` | Після A4 |
+| A5 | Розклад через `AF · Pipeline`, `jobs` з архівуванням, хід запуску, сповіщення й `AF · Errors` | n8n, systemd, `agent-runner/` | Після A4 |
 | A5b | Завдання й промпти через n8n | `agent-runner/`, n8n | Після A5, до A6 |
 | A6 | Незалежне рев’ю й готовність для RAG | Звіт у корені PK & AMS | Після A5b |
 
 A1 і A2 незалежні й можуть іти паралельно.
 
-**Інтеграція з n8n:** проєкт схеми від 10 грудня 2026 — [n8n-integration.md](n8n-integration.md). `agent-runner serve` за [контрактом HTTP API](runner-api-contract.md) зроблено в A3. Workflow з’являються поступово: `AF · Debug` в A4, workflow завдань і сповіщення в A5, керування завданнями й промптами в A5b. Таймер systemd лишається резервним варіантом.
+**Інтеграція з n8n:** проєкт схеми від 10 грудня 2026 — [n8n-integration.md](n8n-integration.md). `agent-runner serve` за [контрактом HTTP API](runner-api-contract.md) зроблено в A3. Робочих workflow три (рішення 11 грудня 2026): `AF · Debug` в A4, `AF · Pipeline` і `AF · Errors` в A5. В A5b додається `AF · Tasks`. Таймер systemd лишається резервним варіантом.
 
 **Порядок робіт з n8n** (погоджено 11 грудня 2026). Раннер і workflow будуються паралельно, невеликими частинами, з контрактом як точкою синхронізації:
 
@@ -124,7 +124,7 @@ A1 і A2 незалежні й можуть іти паралельно.
 2. Скопіювати `tech-radar` у `~/.config/pkams-agent-runner/`, налаштувати `models.yaml` і `runner.yaml`: Vault користувача, `knowledge-service/.venv/bin/knowledge-service`, `seekrelay-mcp` з `~/.local/share/seekrelay-mcp`, модель на `http://172.17.0.1:8342/v1`.
    Створити у Vault папки `04_research/agent-feeds/tech-radar`, `08_daily/agent-feeds` і для завдань з архівуванням `09_archive/agent-feeds/<id>`: `knowledge-service` не створює папок, а раннер пише лише через нього. Без папки запис завершується помилкою `folder_missing`.
 3. Зробити резервну копію Vault, виконати `run tech-radar --dry-run`, потім запуск із записом.
-4. `AF · Debug` у n8n ([n8n-integration.md](n8n-integration.md#33-af--debug--ручний-запуск-і-налагодження)): `agent-runner serve --listen 172.17.0.1:8765` з токеном від `agent-runner token create`, Header Auth credential у n8n, форма з вибором завдання й моделі. Workflow запускає лише пробні запуски й показує запити, прийняті й відхилені пункти та чернетки нотаток. Ним підбирається промпт `tech-radar` на реальному Vault.
+4. `AF · Debug` у n8n ([n8n-integration.md](n8n-integration.md#32-af--debug--ручний-запуск-і-налагодження)): `agent-runner serve --listen 172.17.0.1:8765` з токеном від `agent-runner token create`, Header Auth credential у n8n, форма з вибором завдання й моделі. Workflow запускає лише пробні запуски й показує запити, прийняті й відхилені пункти та чернетки нотаток. Ним підбирається промпт `tech-radar` на реальному Vault.
 
 **Приймання.**
 
@@ -152,7 +152,7 @@ A1 і A2 незалежні й можуть іти паралельно.
    ```
 
    Хронологія не містить тексту профілю, вебтексту й секретів: лише назви кроків, час і лічильники.
-4. Workflow за [n8n-integration.md](n8n-integration.md), по одному, кожен із наскрізною перевіркою: `AF · Notify` (Telegram), `AF · Tech radar` і `AF · Jobs`, `AF · Catch-up`, `AF · Errors`.
+4. Workflow за [n8n-integration.md](n8n-integration.md#3-workflow), по одному, кожен із наскрізною перевіркою: `AF · Pipeline` (Schedule Trigger кожні 15 хвилин і Instance Started → `POST /tick` → очікування → Telegram), потім `AF · Errors`. Нове завдання — лише файл завдання й промпт, без зміни workflow. Таймер systemd з пункту 1 не вмикається одночасно з `AF · Pipeline`.
 
 **Приймання.**
 
@@ -186,7 +186,7 @@ A1 і A2 незалежні й можуть іти паралельно.
 4. Повідомлення в Telegram про кожну зміну з переліком змінених полів.
 5. Варіанти промпту за назвою, наприклад `prompts/tech-radar.v2.md`, і параметр запуску, що вибирає варіант лише для пробного запуску. Так порівнюються повний, спрощений і порожній промпт в `AF · Debug`.
 6. Разовий запуск із «темою дня» без зміни файла, лише пробний.
-7. Workflow для перегляду й зміни завдань і промптів. Через MCP він закритий.
+7. Workflow `AF · Tasks` для перегляду й зміни завдань і промптів. Він окремий від `AF · Debug` і закритий для MCP.
 
 **Приймання.**
 
