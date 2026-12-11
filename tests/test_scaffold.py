@@ -70,13 +70,13 @@ class CliTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 0)
         self.assertIn(__version__, out.getvalue())
 
-    def test_unimplemented_command_fails_cleanly(self):
+    def test_serve_without_a_token_fails_cleanly(self):
         sandbox = make_sandbox(self)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code = main(["--config-dir", str(sandbox.paths.config_dir), "--state-dir", str(sandbox.paths.state_dir), "serve"])
-        self.assertEqual(code, 1)
-        self.assertIn("not_implemented", err.getvalue())
+        self.assertEqual(code, 2)
+        self.assertIn("token file not found", err.getvalue())
 
     def test_relative_config_dir_is_a_config_error(self):
         err = io.StringIO()

@@ -9,7 +9,7 @@ One run at a time for the whole runner (the load rule of the HTTP API): `runner_
 non-blocking exclusive lock on `locks/runner.lock`. The lock also keeps two runs of one task apart.
 """
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 import fcntl
@@ -114,14 +114,14 @@ class RunJournal:
                 continue
         return removed
 
-    def close_unfinished(self, now: datetime) -> list[str]:
+    def close_unfinished(self, now: datetime, *, keep: Collection[str] = ()) -> list[str]:
         """Mark runs left `queued` or `running` by a process that died as failed (`interrupted`).
 
         Call only while holding the runner lock: then no run is in progress.
         """
         closed: list[str] = []
         for record in self.records():
-            if record.get("status") in UNFINISHED:
+            if record.get("status") in UNFINISHED and record["run_id"] not in keep:
                 record["status"] = RunStatus.FAILED.value
                 record["error"] = "interrupted"
                 record["finished_at"] = record.get("finished_at") or now.isoformat(timespec="seconds")

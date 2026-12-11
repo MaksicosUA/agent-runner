@@ -1,4 +1,4 @@
-"""Command line entry point: validate, run, tick and status. `serve` and `token` arrive in A3-12.
+"""Command line entry point: validate, run, tick, status, serve and token.
 
 `run`, `tick` and `status` print JSON on stdout (the shapes of docs/runner-api-contract.md); errors go to
 stderr as `agent-runner: <code>: <message>`. Exit codes: 0 success, 1 a failed run or runtime error,
@@ -23,6 +23,7 @@ from .orchestrator import Orchestrator, RunRequest, SystemClock, seekrelay_tools
 from .paths import RunnerPaths
 from .prompts import read_prompt
 from .scheduler import DONE, slot_state, task_status
+from .server import create_token, serve
 from .settings import RunnerSettings, load_settings
 from .vault_cli import KnowledgeServiceCLI
 
@@ -54,12 +55,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = commands.add_parser("serve", help="Serve the local HTTP API for n8n")
     serve.add_argument("--listen", default="127.0.0.1:8765", metavar="HOST:PORT")
-    serve.add_argument("--token-file", type=Path, help="API token file with mode 600")
+    serve.add_argument("--token-file", type=Path, help="API token file with mode 600 (default <config>/api-token)")
     serve.add_argument("--max-wait", type=int, default=60, metavar="SEC")
+    serve.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault (default vault.root in runner.yaml)")
 
     token = commands.add_parser("token", help="Manage the HTTP API token")
     token_commands = token.add_subparsers(dest="token_command", required=True)
-    token_commands.add_parser("create", help="Create a new API token file")
+    create = token_commands.add_parser("create", help="Create a new API token file (<config>/api-token, mode 600)")
+    create.add_argument("--force", action="store_true", help="Replace an existing token")
     return parser
 
 
@@ -161,8 +164,17 @@ def cmd_status(args: argparse.Namespace, paths: RunnerPaths) -> int:
     return 0
 
 
-def _not_implemented(args: argparse.Namespace, paths: RunnerPaths) -> int:
-    raise RunnerError(f"'{args.command}' is not implemented yet", code="not_implemented")
+def cmd_serve(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    def factory(config: RunnerConfig) -> Orchestrator:
+        return make_orchestrator(paths, config, args.vault_root)
+    return serve(paths, listen=args.listen, token_file=args.token_file, max_wait=args.max_wait,
+                 orchestrator_factory=factory)
+
+
+def cmd_token(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    create_token(paths.token_file, force=args.force)
+    print(f"created {paths.token_file}; copy the token from that file into the n8n credential")
+    return 0
 
 
 HANDLERS: dict[str, Handler] = {
@@ -170,8 +182,8 @@ HANDLERS: dict[str, Handler] = {
     "run": cmd_run,
     "tick": cmd_tick,
     "status": cmd_status,
-    "serve": _not_implemented,
-    "token": _not_implemented,
+    "serve": cmd_serve,
+    "token": cmd_token,
 }
 
 

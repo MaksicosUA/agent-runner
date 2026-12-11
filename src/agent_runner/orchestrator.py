@@ -16,11 +16,13 @@ Steps (docs/specification.md, «Потік одного запуску»):
 A dry run does all of this except the writes: notes and digest are kept as drafts in the journal, archiving
 runs as `archive --dry-run`, and the dedupe log is not touched.
 
-The caller must hold the runner lock (journal.runner_lock) around `execute()`.
+The caller must hold the runner lock (journal.runner_lock) around `execute()` and `run_opened()`. The
+server splits a run in two: `open_run()` journals it as `queued` and returns its id at once, `run_opened()`
+runs it later; a cancel takes effect at the next step boundary.
 """
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -37,7 +39,7 @@ from .domain import (
     AgentItem, ArchiveOutcome, ModelProfile, NoteDraft, RejectedItem, RunReason, RunStatus, RunSummary, Task,
     VaultNote,
 )
-from .errors import RunnerError, TaskDisabled, UnknownModel, UnknownTask, VaultError
+from .errors import RunCancelled, RunnerError, TaskDisabled, UnknownModel, UnknownTask, VaultError
 from .interfaces import Clock, ModelClient, SearchTools, VaultGateway
 from .journal import RunJournal
 from .models import make_model_client
@@ -118,24 +120,52 @@ class Orchestrator:
             raise TaskDisabled("the task is disabled; only a dry run is allowed")
         return task, profile
 
-    def housekeeping(self) -> None:
-        """Close journals of runs that died and drop old journals. Call under the runner lock."""
+    def housekeeping(self, *, keep: Collection[str] = ()) -> None:
+        """Close journals of runs that died and drop old journals. Call under the runner lock.
+
+        `keep` names runs this process still owns (the server's queue), which must not be closed.
+        """
         now = self.clock.now()
-        self.journal.close_unfinished(now)
+        self.journal.close_unfinished(now, keep=keep)
         self.journal.prune(now)
 
     async def execute(self, request: RunRequest) -> dict[str, Any]:
-        task, model_profile = self.prepare(request)
+        """Check, journal and run one request at once (CLI `run` and `tick`)."""
+        self.prepare(request)
         self.housekeeping()
+        return await self.run_opened(self.open_run(request))
+
+    def open_run(self, request: RunRequest) -> "RunState":
+        """Check the request, reserve its run id and journal it as `queued` (the server answers with it)."""
+        task, model_profile = self.prepare(request)
         local = self.clock.now().astimezone(ZoneInfo(task.timezone))
         run_id = self.journal.reserve(task.id, local)
-        state = _RunState(run_id=run_id, task=task, request=request, model=model_profile.name, created_at=local)
-        state.started_at = local
+        state = RunState(run_id=run_id, task=task, request=request, model_profile=model_profile, created_at=local)
+        self.journal.write(state.record())
+        return state
+
+    def cancel_queued(self, state: "RunState") -> dict[str, Any]:
+        """Close a run that never started."""
+        state.status = RunStatus.CANCELLED
+        state.error = "cancelled"
+        state.finished_at = self.clock.now().astimezone(state.created_at.tzinfo)
+        self.journal.write(state.record())
+        return state.record()
+
+    async def run_opened(self, state: "RunState", should_stop: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Run a journaled request. `should_stop` is asked between writes; a True answer ends the run as
+        `cancelled` at that step boundary, with the notes published so far listed. Cancelling the asyncio
+        task stops it at the next model or tool call."""
+        state.should_stop = should_stop or (lambda: False)
+        state.started_at = self.clock.now().astimezone(state.created_at.tzinfo)
         state.status = RunStatus.RUNNING
         self.journal.write(state.record())
         started = self.clock.monotonic()
         try:
-            await self._pipeline(state, task, model_profile, local.date())
+            await self._pipeline(state, state.task, state.model_profile, state.created_at.date())
+        except RunCancelled:
+            state.status = RunStatus.CANCELLED
+            state.error = "cancelled"
         except RunnerError as error:
             state.fail(error.code, error.message)
         except asyncio.CancelledError:
@@ -148,14 +178,14 @@ class Orchestrator:
         self._finish(state, started)
         return state.record()
 
-    def _finish(self, state: "_RunState", started: float) -> None:
+    def _finish(self, state: "RunState", started: float) -> None:
         state.duration_s = max(0, round(self.clock.monotonic() - started))
         state.finished_at = self.clock.now().astimezone(state.created_at.tzinfo)
         self.journal.write(state.record())
 
     # --- the pipeline -------------------------------------------------------------------------------
 
-    async def _pipeline(self, state: "_RunState", task: Task, model_profile: ModelProfile, day: date) -> None:
+    async def _pipeline(self, state: "RunState", task: Task, model_profile: ModelProfile, day: date) -> None:
         prompt = read_prompt(task, self.paths)
         profile = load_profile(self.vault, task.context.profile)
         notes = self.vault.list_notes()
@@ -210,6 +240,7 @@ class Orchestrator:
             if state.dry_run:
                 state.drafts.append(digest)
             else:
+                state.checkpoint()
                 state.digest_path = self.vault.create_note(digest, scopes=(task.output.digest.folder,)).path
         state.status = RunStatus.PARTIAL if state.archive_blocked else RunStatus.SUCCEEDED
 
@@ -220,7 +251,7 @@ class Orchestrator:
         return sorted(found, key=lambda note: PurePosixPath(note.path).stem, reverse=True)
 
     def _write_notes(
-        self, state: "_RunState", task: Task, ctx: RunContext, names: NameRegistry, items: Sequence[AgentItem],
+        self, state: "RunState", task: Task, ctx: RunContext, names: NameRegistry, items: Sequence[AgentItem],
     ) -> list[str]:
         stems: list[str] = []
         for item in items:
@@ -230,13 +261,14 @@ class Orchestrator:
                 state.drafts.append(draft)
                 state.accepted.append({"title": item.title, "note": draft.path, "sources": [s.url for s in item.sources]})
                 continue
+            state.checkpoint()
             created = self.vault.create_note(draft, scopes=(task.output.folder,))
             state.notes.append(created.path)
             state.accepted.append({"title": item.title, "note": created.path, "sources": [s.url for s in item.sources]})
             self.dedupe_log.append(_entries(item, task, state.run_id, ctx.day))
         return stems
 
-    def _archive(self, state: "_RunState", task: Task, day: date) -> list[ArchiveOutcome]:
+    def _archive(self, state: "RunState", task: Task, day: date) -> list[ArchiveOutcome]:
         days = task.retention.days
         if days is None or task.retention.archive_folder is None:
             return []
@@ -250,6 +282,7 @@ class Orchestrator:
             if not note.archived and note.note_type != DIGEST_TYPE and _within(note.path, task.output.folder)
         ]
         for note in sorted(candidates, key=lambda note: note.path)[:MAX_ARCHIVE_PER_RUN]:
+            state.checkpoint()
             target = f"{task.retention.archive_folder}/{PurePosixPath(note.path).name}"
             try:
                 outcome = self.vault.archive_note(
@@ -274,11 +307,13 @@ class Orchestrator:
 
 
 @dataclass
-class _RunState:
+class RunState:
+    """A run in progress: the source of its journal record."""
+
     run_id: str
     task: Task
     request: RunRequest
-    model: str
+    model_profile: ModelProfile
     created_at: datetime
     status: RunStatus = RunStatus.QUEUED
     started_at: datetime | None = None
@@ -306,10 +341,16 @@ class _RunState:
     urls_seen: list[str] = field(default_factory=list)
     tool_errors: list[str] = field(default_factory=list)
     served_models: list[str] = field(default_factory=list)
+    should_stop: Callable[[], bool] = lambda: False
 
     @property
     def dry_run(self) -> bool:
         return self.request.dry_run
+
+    def checkpoint(self) -> None:
+        """A step boundary between writes: stop here if a cancel was requested."""
+        if self.should_stop():
+            raise RunCancelled("the run was cancelled")
 
     def warn(self, message: str) -> None:
         if message not in self.warnings:
@@ -342,7 +383,7 @@ class _RunState:
             "status": self.status.value,
             "dry_run": self.dry_run,
             "reason": self.request.reason.value,
-            "model": self.model,
+            "model": self.model_profile.name,
             "created_at": _iso(self.created_at),
             "started_at": _iso(self.started_at),
             "finished_at": _iso(self.finished_at),
