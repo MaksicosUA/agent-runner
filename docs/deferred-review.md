@@ -29,7 +29,8 @@ Diff задачі: `git diff <база>..<кінець>` у `agent-runner/`. Я�
 | A3-9 цикл агента як MCP-хост | `2dc4b80` | `f7cf018` | `src/agent_runner/{agent_loop,bounds,search_mcp}.py`, `errors.py` (`SearchServerError`), `tests/test_{agent_loop,bounds,search_mcp}.py`, `tests/fakes.py`, `tests/fixtures/fake_seekrelay_mcp.py` | Claude | — (власна робота) | чекає |
 | A3-10 оркестрація, журнал, розклад, CLI | `f7cf018` | `f50858a` | `src/agent_runner/{orchestrator,context,journal,scheduler,settings,cli}.py`, `schemas/runner.schema.json`, `paths.py`, `errors.py` (`TaskDisabled`), `agent_loop.py` (закриття корутини після вичерпаного часу), `tests/test_{orchestrator,run_vault,cli,journal,scheduler,settings}.py`, `tests/fakes.py` (`FakeVault`) | Claude | — (власна робота) | чекає |
 | A3-11 приймальні тести ядра | `f50858a` | `72a3f7d` | `tests/test_acceptance.py` | Qwen, без доробки; добивка Claude (`summary` у `item()` коротша за `minLength` 20 — помилка специфікації Claude; перевірка перших запусків і повного дубліката в серії) | ПРИЙНЯТИ | чекає |
-| A3-12 HTTP API `serve` і `token create` | `72a3f7d` | наступний коміт | `src/agent_runner/{server,orchestrator,journal,cli}.py`, `tests/test_scaffold.py` | Claude | — (власна робота); тести — окремий рядок Qwen | чекає |
+| A3-12 HTTP API `serve` і `token create` | `72a3f7d` | `d829967` | `src/agent_runner/{server,orchestrator,journal,cli}.py`, `tests/test_scaffold.py` | Claude | — (власна робота); тести — окремий рядок Qwen | чекає |
+| A3-12 тести HTTP API | `d829967` | наступний коміт | `tests/test_server.py` | Qwen, 1 раунд доробки; добивка Claude (`bytes` проти `str` у перевірці повідомлення, тіло понад 4 KiB без зайвого поля) | ПРИЙНЯТИ | чекає |
 
 Нові задачі A3 додаються в цю таблицю під час коміту. Для власних задач Claude, позначених «наступний коміт», кінець діапазону вписується разом із наступним рядком.
 
