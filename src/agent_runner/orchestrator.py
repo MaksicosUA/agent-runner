@@ -39,7 +39,7 @@ from .domain import (
     AgentItem, ArchiveOutcome, ModelProfile, NoteDraft, RejectedItem, RunReason, RunStatus, RunSummary, Task,
     VaultNote,
 )
-from .errors import RunCancelled, RunnerError, TaskDisabled, UnknownModel, UnknownTask, VaultError
+from .errors import ModelError, RunCancelled, RunnerError, TaskDisabled, UnknownModel, UnknownTask, VaultError
 from .interfaces import Clock, ModelClient, SearchTools, VaultGateway
 from .journal import RunJournal
 from .models import make_model_client
@@ -169,6 +169,8 @@ class Orchestrator:
             state.error = "cancelled"
         except RunnerError as error:
             state.fail(error.code, error.message)
+            if isinstance(error, ModelError) and (error.server_type or error.server_message):
+                state.server_error = {"type": error.server_type, "message": error.server_message}
         except asyncio.CancelledError:
             state.status = RunStatus.CANCELLED
             state.error = "cancelled"
@@ -325,6 +327,7 @@ class RunState:
     finished_at: datetime | None = None
     error: str | None = None
     error_message: str | None = None
+    server_error: dict[str, str | None] | None = None
     duration_s: int = 0
     started_mono: float = 0.0
     searches: int = 0
@@ -399,8 +402,9 @@ class RunState:
             "error": self.error,
             "slot": _iso(self.request.slot),
             "detail": {
-                "untrusted": ["queries", "urls_seen", "accepted", "rejected", "drafts"],
+                "untrusted": ["queries", "urls_seen", "accepted", "rejected", "drafts", "server_error"],
                 "error_message": self.error_message,
+                "server_error": self.server_error,
                 "served_models": self.served_models,
                 "queries": self.queries,
                 "urls_seen": self.urls_seen,

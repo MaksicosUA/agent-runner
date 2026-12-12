@@ -12,7 +12,7 @@ import unittest
 from agent_runner.config import RunnerConfig, load_config
 from agent_runner.dedupe import DedupeLog
 from agent_runner.domain import RunReason, VaultNote
-from agent_runner.errors import TaskDisabled, UnknownModel, UnknownTask, VaultError
+from agent_runner.errors import ModelError, TaskDisabled, UnknownModel, UnknownTask, VaultError
 from agent_runner.journal import RunJournal
 from agent_runner.orchestrator import Orchestrator, RunRequest
 from tests.fakes import (
@@ -85,6 +85,7 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(record["summary"]["items_accepted"], 1)
         keys = DedupeLog(self.paths.dedupe_log).load("tech-radar", since=date(2026, 1, 1))
         self.assertEqual(len(keys), 2)  # url and title
+        self.assertIsNone(record["detail"]["server_error"])
         self.assertEqual(json.loads(self.journal_file(record).read_text(encoding="utf-8")), record)
 
     def test_dry_run_writes_nothing_and_keeps_drafts(self):
@@ -212,6 +213,28 @@ class OrchestratorTests(unittest.TestCase):
         self.run_task(searched_answer(), dry_run=True)
         dead = journal.read("r-20261210-0800-tech-radar")
         self.assertEqual((dead["status"], dead["error"]), ("failed", "interrupted"))
+
+    def test_model_server_error_is_journaled(self):
+        model = FakeModel(ModelError(
+            "model server of profile local returned HTTP 500",
+            code="model_http_error",
+            server_type="server_error",
+            server_message="The model produced output that does not match the expected peg-native format",
+        ))
+        record = self.run_task(model)
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["error"], "model_http_error")
+        self.assertEqual(record["detail"]["server_error"], {"type": "server_error", "message": "The model produced output that does not match the expected peg-native format"})
+        self.assertIn("server_error", record["detail"]["untrusted"])
+        self.assertNotIn("peg-native", record["detail"]["error_message"])
+        self.assertIn("peg-native", self.journal_file(record).read_text(encoding="utf-8"))
+        self.assertEqual(self.vault.created, [])
+
+    def test_model_error_without_server_fields_has_no_server_error(self):
+        model = FakeModel(ModelError("model server of profile local timed out", code="model_timeout"))
+        record = self.run_task(model)
+        self.assertEqual(record["error"], "model_timeout")
+        self.assertIsNone(record["detail"]["server_error"])
 
     # --- archive ------------------------------------------------------------------------------------
 

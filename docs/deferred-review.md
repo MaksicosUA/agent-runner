@@ -37,6 +37,7 @@ Diff задачі: `git diff <база>..<кінець>` у `agent-runner/`. Я�
 | A4-2 статистика запуску в зведенні | `8999345` | наступний коміт | `src/agent_runner/{render,orchestrator}.py`, `tests/test_{render,orchestrator}.py`, `docs/specification.md` | Qwen, без доробки | ПРИЙНЯТИ | чекає |
 | A4-3 повтор HTTP 500 | `1aec55e` | наступний коміт | `src/agent_runner/model_openai.py`, `tests/test_model_openai.py`, `docs/specification.md` | Qwen, без доробки | ПРИЙНЯТИ | чекає |
 | A4-4 тип і повідомлення помилки сервера в `ModelError` | `a8803c2` | наступний коміт | `src/agent_runner/{errors,model_openai,model_anthropic}.py`, `tests/test_model_{openai,anthropic}.py` | Qwen, 1 раунд доробки (тіло не обрізалося до 4 КіБ; невалідний JSON у двох тестах); добивка Claude (зайвий імпорт, docstring) | ПРИЙНЯТИ | чекає |
+| A4-5 `detail.server_error` у журналі | `f97ad02` | наступний коміт | `src/agent_runner/orchestrator.py`, `tests/test_orchestrator.py`, `docs/{runner-api-contract,specification}.md` | Qwen, без доробки | ПРИЙНЯТИ | чекає |
 
 Нові задачі A3 додаються в цю таблицю під час коміту. Для власних задач Claude, позначених «наступний коміт», кінець діапазону вписується разом із наступним рядком.
 
