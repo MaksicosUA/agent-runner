@@ -42,6 +42,15 @@ class RunContext:
     profile: SkillsProfile
 
 
+@dataclass(frozen=True, slots=True)
+class RunStats:
+    turns: int
+    searches: int
+    tokens_in: int
+    tokens_out: int
+    duration_s: int
+
+
 class NameRegistry:
     def __init__(self, existing: Iterable[str]) -> None:
         self._seen: set[str] = set()
@@ -129,6 +138,24 @@ def _skill(name: str, profile: SkillsProfile) -> str:
         if skill.name == name and skill.note_link is not None:
             return f"[[{skill.note_link}]]"
     return name
+
+
+def _count(n: int) -> str:
+    return f"{n:,}".replace(",", " ")
+
+
+def _duration(seconds: int) -> str:
+    if seconds < 0:
+        seconds = 0
+    if seconds < 60:
+        return f"{seconds} с"
+    if seconds < 3600:
+        mins = seconds // 60
+        secs = seconds % 60
+        return f"{mins} хв {secs} с"
+    hours = seconds // 3600
+    mins = (seconds % 3600) // 60
+    return f"{hours} год {mins} хв"
 
 
 def _skills_list(skills: tuple[str, ...], profile: SkillsProfile) -> str:
@@ -230,7 +257,7 @@ def render_note(item: AgentItem, ctx: RunContext, names: NameRegistry) -> NoteDr
 def render_digest(
     ctx: RunContext, *, created: Sequence[str], rejected: Sequence[RejectedItem],
     archived: Sequence[ArchiveOutcome], run_notes: str, names: NameRegistry,
-    unlinked_skills: Sequence[str] = (),
+    unlinked_skills: Sequence[str] = (), stats: RunStats | None = None,
 ) -> NoteDraft:
     stem = names.claim(f"{ctx.day.isoformat()} {ctx.task.id}")
     path = f"{ctx.task.output.digest.folder}/{stem}.md"
@@ -249,6 +276,9 @@ def render_digest(
     lines.append("")
     lines.append(f"Запуск {_code(ctx.run_id)}, модель {_code(ctx.model)}.")
     lines.append("")
+    if stats is not None:
+        lines.append(f"Ходи: {stats.turns} · пошуки: {stats.searches} · токени: вхід {_count(stats.tokens_in)}, вихід {_count(stats.tokens_out)} · час: {_duration(stats.duration_s)}")
+        lines.append("")
     lines.append("## Нові нотатки")
     if created:
         for c in created:

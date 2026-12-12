@@ -76,6 +76,8 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(digest.path, "08_daily/agent-feeds/2026-12-10 tech-radar.md")
         self.assertEqual(digest_scopes, ("08_daily/agent-feeds",))
         self.assertIn("[[2026-12-10 · LangGraph Platform 1.0]]", digest.body)
+        summary = record["summary"]
+        self.assertIn(f"Ходи: {summary['turns']} · пошуки: {summary['searches']} · токени: вхід {summary['tokens_in']}, вихід {summary['tokens_out']} · час: 0 с", digest.body)
         self.assertEqual(record["notes"], [note.path])
         self.assertEqual(record["digest_path"], digest.path)
         self.assertEqual(record["summary"]["notes_created"], 1)

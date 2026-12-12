@@ -46,7 +46,7 @@ from .models import make_model_client
 from .paths import RunnerPaths
 from .profile import load_profile, resolve_skill_links
 from .prompts import read_prompt
-from .render import NameRegistry, RunContext, render_digest, render_note
+from .render import NameRegistry, RunContext, RunStats, render_digest, render_note
 from .search_mcp import SeekRelayTools
 from .settings import SearchServerSettings
 
@@ -160,7 +160,8 @@ class Orchestrator:
         state.started_at = self.clock.now().astimezone(state.created_at.tzinfo)
         state.status = RunStatus.RUNNING
         self.journal.write(state.record())
-        started = self.clock.monotonic()
+        state.started_mono = self.clock.monotonic()
+        started = state.started_mono
         try:
             await self._pipeline(state, state.task, state.model_profile, state.created_at.date())
         except RunCancelled:
@@ -236,6 +237,10 @@ class Orchestrator:
             digest = render_digest(
                 ctx, created=stems, rejected=rejected, archived=archived, run_notes=answer.run_notes,
                 names=names, unlinked_skills=unlinked,
+                stats=RunStats(
+                    turns=state.turns, searches=state.searches, tokens_in=state.tokens_in, tokens_out=state.tokens_out,
+                    duration_s=max(0, round(self.clock.monotonic() - state.started_mono)),
+                ),
             )
             if state.dry_run:
                 state.drafts.append(digest)
@@ -321,6 +326,7 @@ class RunState:
     error: str | None = None
     error_message: str | None = None
     duration_s: int = 0
+    started_mono: float = 0.0
     searches: int = 0
     extracts: int = 0
     turns: int = 0

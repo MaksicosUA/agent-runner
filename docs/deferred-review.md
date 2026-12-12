@@ -34,6 +34,7 @@ Diff задачі: `git diff <база>..<кінець>` у `agent-runner/`. Я�
 | A3-13 звіт smoke-тесту | `a3dbcb1` | `8764369` | `docs/a3-smoke-report.md`, `docs/roadmap.md`, `README.md` | Claude | — (власна робота) | чекає |
 | A3-13 fix: `model_output_truncated` | `8764369` | наступний коміт | `src/agent_runner/agent_loop.py`, `tests/test_agent_loop.py`, `docs/specification.md`, `docs/a3-smoke-report.md` | Claude | — (власна робота) | чекає |
 | A4-1 нормалізація навичок, українські причини відхилення | `db1f675` | наступний коміт | `src/agent_runner/{answer,render}.py`, `tests/test_{answer,render}.py`, `docs/specification.md` | Qwen, 1 раунд доробки (рівень брався зі змінної попереднього циклу) | ПРИЙНЯТИ | чекає |
+| A4-2 статистика запуску в зведенні | `8999345` | наступний коміт | `src/agent_runner/{render,orchestrator}.py`, `tests/test_{render,orchestrator}.py`, `docs/specification.md` | Qwen, без доробки | ПРИЙНЯТИ | чекає |
 
 Нові задачі A3 додаються в цю таблицю під час коміту. Для власних задач Claude, позначених «наступний коміт», кінець діапазону вписується разом із наступним рядком.
 

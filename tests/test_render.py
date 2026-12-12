@@ -12,7 +12,7 @@ from agent_runner.domain import (
     Skill,
     Source,
 )
-from agent_runner.render import NameRegistry, REJECT_LABELS, RunContext, note_stem, render_digest, render_note
+from agent_runner.render import NameRegistry, REJECT_LABELS, RunContext, RunStats, note_stem, render_digest, render_note, _count, _duration
 from tests.helpers import make_sandbox
 
 
@@ -349,6 +349,40 @@ class DigestTests(unittest.TestCase):
         render_digest(self.ctx, created=[], rejected=[], archived=[], run_notes="", names=names)
         draft2 = render_digest(self.ctx, created=[], rejected=[], archived=[], run_notes="", names=names)
         self.assertEqual(draft2.path, "08_daily/agent-feeds/2026-12-10 tech-radar (2).md")
+
+    def test_digest_with_stats(self):
+        names = NameRegistry([])
+        created = ["2026-12-10 · LangGraph Platform 1.0", "2026-12-10 · Other"]
+        rejected = [RejectedItem("Fake tool", RejectReason.UNKNOWN_SOURCE, "secret-detail")]
+        archived = [
+            ArchiveOutcome("00_inbox/agent-feeds/jobs/2026-11-01 · Old.md", True, "09_archive/agent-feeds/jobs/2026-11-01 · Old.md"),
+            ArchiveOutcome("00_inbox/agent-feeds/jobs/2026-11-02 · Linked.md", False, "09_archive/agent-feeds/jobs/2026-11-02 · Linked.md", "move_link_conflict"),
+        ]
+        draft = render_digest(
+            self.ctx,
+            created=created,
+            rejected=rejected,
+            archived=archived,
+            run_notes="Не знайдено першоджерела для двох пунктів.",
+            names=names,
+            stats=RunStats(turns=3, searches=10, tokens_in=24444, tokens_out=13784, duration_s=543),
+        )
+        expected_body = EXPECTED_DIGEST_BODY.replace(
+            "Запуск `r-20261210-0900-tech-radar`, модель `qwen3`.\n\n",
+            "Запуск `r-20261210-0900-tech-radar`, модель `qwen3`.\n\nХоди: 3 · пошуки: 10 · токени: вхід 24 444, вихід 13 784 · час: 9 хв 3 с\n\n",
+        )
+        self.assertEqual(draft.body, expected_body)
+
+    def test_count_and_duration_format(self):
+        self.assertEqual(_count(24444), "24 444")
+        self.assertEqual(_count(999), "999")
+        self.assertEqual(_count(1234567), "1 234 567")
+        self.assertEqual(_duration(0), "0 с")
+        self.assertEqual(_duration(45), "45 с")
+        self.assertEqual(_duration(60), "1 хв 0 с")
+        self.assertEqual(_duration(543), "9 хв 3 с")
+        self.assertEqual(_duration(3725), "1 год 2 хв")
+        self.assertEqual(_duration(-5), "0 с")
 
     def test_every_reject_reason_has_a_label(self):
         for reason in RejectReason:
