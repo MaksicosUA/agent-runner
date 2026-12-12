@@ -21,7 +21,7 @@ from .journal import RunJournal, runner_lock
 from .models import resolve_api_key
 from .orchestrator import Orchestrator, RunRequest, SystemClock, seekrelay_tools
 from .paths import RunnerPaths
-from .prompts import read_prompt
+from .prompts import list_prompt_variants, read_prompt
 from .scheduler import DONE, slot_state, task_status
 from .server import create_token, serve
 from .settings import RunnerSettings, load_settings
@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--dry-run", action="store_true", help="Run the agent and render notes without writing to the Vault")
     run.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault (default vault.root in runner.yaml)")
     run.add_argument("--model", help="Model profile from models.yaml instead of the task's own")
+    run.add_argument("--prompt", metavar="NAME", help="Prompt variant <stem>.NAME.md instead of the task's main prompt (dry runs only)")
     run.add_argument("--detail", action="store_true", help="Print the full journal: queries, URLs, items, drafts")
 
     tick = commands.add_parser("tick", help="Run every enabled task whose latest schedule slot is still pending")
@@ -96,6 +97,8 @@ def cmd_validate(args: argparse.Namespace, paths: RunnerPaths) -> int:
     config = load_config(paths)
     for task in config.tasks.values():
         read_prompt(task, paths)
+        for variant in list_prompt_variants(task, paths):
+            read_prompt(task, paths, variant)
     settings = load_settings(paths)
     settings.search.server()  # reads and checks the env file
     for label, program in (("knowledge_service.command[0]", Path(settings.knowledge_service[0])),
@@ -115,9 +118,12 @@ def cmd_validate(args: argparse.Namespace, paths: RunnerPaths) -> int:
 
 
 def cmd_run(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    if args.prompt is not None and not args.dry_run:
+        print("error: --prompt needs --dry-run", file=sys.stderr)
+        return 2
     config = load_config(paths)
     orchestrator = make_orchestrator(paths, config, args.vault_root)
-    request = RunRequest(task=args.task, dry_run=args.dry_run, model=args.model)
+    request = RunRequest(task=args.task, dry_run=args.dry_run, model=args.model, prompt=args.prompt)
     orchestrator.prepare(request)
     with runner_lock(paths):
         record = asyncio.run(orchestrator.execute(request))

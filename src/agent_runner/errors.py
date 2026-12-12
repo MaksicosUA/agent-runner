@@ -51,6 +51,20 @@ class UnknownModel(RunnerError):
     exit_code = 2
 
 
+class UnknownPrompt(RunnerError):
+    """The task has no such prompt variant."""
+
+    code = "unknown_prompt"
+    exit_code = 2
+
+
+class InvalidRequest(RunnerError):
+    """A request the runner cannot accept as sent, whatever the configuration says."""
+
+    code = "invalid_request"
+    exit_code = 2
+
+
 class ProfileError(RunnerError):
     """The skills profile is missing, malformed or failed the personal-data check."""
 

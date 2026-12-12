@@ -1,5 +1,6 @@
 """A3-12: the HTTP API of `agent-runner serve` (docs/runner-api-contract.md)."""
 
+import hashlib
 import http.client
 import json
 import os
@@ -176,6 +177,36 @@ class RunTests(ServerTestCase):
         for t in body["tasks"]:
             for key in ("id", "title", "enabled", "schedule", "timezone", "model", "next_slot", "missed_slot", "last_run"):
                 self.assertIn(key, t)
+
+    def test_submit_with_a_prompt_variant(self):
+        variant = "Короткий варіант.\n"
+        (self.sandbox.paths.prompts_dir / "tech-radar.v3.3.md").write_text(variant, encoding="utf-8")
+        status, body = self.request("POST", "/runs", {"task": "tech-radar", "prompt": "v3.3"})
+        self.assertEqual(status, 202)
+        result = self._wait_run(body["run_id"])
+        self.assertEqual(result["status"], "succeeded", result)
+        self.assertEqual(result["prompt"], {"variant": "v3.3", "sha256": hashlib.sha256(variant.encode()).hexdigest()})
+
+    def test_prompt_variant_errors(self):
+        (self.sandbox.paths.prompts_dir / "tech-radar.v3.3.md").write_text("Короткий варіант.\n", encoding="utf-8")
+        cases = (
+            ({"task": "tech-radar", "prompt": "v3.3", "dry_run": False}, 400, "invalid_request"),
+            ({"task": "tech-radar", "prompt": "../x"}, 400, "invalid_request"),
+            ({"task": "tech-radar", "prompt": "nope"}, 422, "unknown_prompt"),
+            ({"task": "tech-radar", "prompt": 5}, 400, "invalid_request"),
+        )
+        for body, status, error in cases:
+            with self.subTest(body):
+                code, payload = self.request("POST", "/runs", body)
+                self.assertEqual((code, payload["error"]), (status, error))
+
+    def test_tasks_list_prompt_variants(self):
+        (self.sandbox.paths.prompts_dir / "tech-radar.v3.3.md").write_text("Короткий варіант.\n", encoding="utf-8")
+        status, body = self.request("GET", "/tasks")
+        self.assertEqual(status, 200)
+        tasks = {task["id"]: task for task in body["tasks"]}
+        self.assertEqual(tasks["tech-radar"]["prompt_variants"], ["v3.3"])
+        self.assertEqual(tasks["jobs"]["prompt_variants"], [])
 
     def test_submit_dry_run(self):
         status, body = self.request("POST", "/runs", {"task": "tech-radar"})

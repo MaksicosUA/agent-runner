@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 from agent_runner import prompts
 from agent_runner.config import load_config
-from agent_runner.errors import ConfigError, ConfinementError
-from agent_runner.prompts import MAX_PROMPT_BYTES, read_prompt, resolve_prompt_path
+from agent_runner.errors import ConfigError, ConfinementError, UnknownPrompt
+from agent_runner.prompts import MAX_PROMPT_BYTES, list_prompt_variants, read_prompt, resolve_prompt_path
 
 from tests.helpers import make_sandbox
 
@@ -102,6 +102,50 @@ class PromptTests(unittest.TestCase):
         message = str(ctx.exception)
         self.assertIn("tech-radar", message)
         self.assertNotIn(str(self.sandbox.base), message)
+
+    # --- variants -----------------------------------------------------------------------------------
+
+    def test_variant_files_are_read_and_listed(self):
+        self.write_prompt("tech-radar.v3.3.md", "Варіант v3.3.\n".encode())
+        self.write_prompt("tech-radar.short.md", "Коротко.\n".encode())
+        self.write_prompt("other.v1.md", "Інша задача.\n".encode())
+        self.write_prompt("tech-radar.Bad.md", "Bad.\n".encode())
+        self.write_prompt("tech-radar..x.md", "Bad.\n".encode())
+        (self.prompts_dir / "tech-radar.dir.md").mkdir()
+        (self.sandbox.base / "outside.md").write_text("outside", encoding="utf-8")
+        (self.prompts_dir / "tech-radar.link.md").symlink_to(self.sandbox.base / "outside.md")
+        self.assertEqual(list_prompt_variants(self.task, self.paths), ("short", "v3.3"))
+        self.assertEqual(read_prompt(self.task, self.paths, "v3.3"), "Варіант v3.3.\n")
+        self.assertEqual(read_prompt(self.task, self.paths, "short"), "Коротко.\n")
+        self.assertEqual(read_prompt(self.task, self.paths),
+                         (self.prompts_dir / "tech-radar.md").read_text(encoding="utf-8"))
+
+    def test_invalid_variant_names_are_unknown_prompt(self):
+        self.write_prompt("tech-radar.v3.3.md", "ok\n".encode())
+        for name in ("../x", "a/b", "A", ".x", "x.", "a..b", "v" * 33, ""):
+            with self.subTest(name), self.assertRaises(UnknownPrompt):
+                read_prompt(self.task, self.paths, name)
+
+    def test_valid_variant_name_without_a_file_is_unknown_prompt(self):
+        with self.assertRaises(UnknownPrompt):
+            read_prompt(self.task, self.paths, "nope")
+
+    def test_variant_symlink_out_of_prompts_is_rejected(self):
+        (self.sandbox.base / "outside.md").write_text("outside", encoding="utf-8")
+        (self.prompts_dir / "tech-radar.leak.md").symlink_to(self.sandbox.base / "outside.md")
+        with self.assertRaises(ConfinementError):
+            read_prompt(self.task, self.paths, "leak")
+
+    def test_broken_variant_files_fail_like_the_main_prompt(self):
+        self.write_prompt("tech-radar.big.md", b"a" * (MAX_PROMPT_BYTES + 1))
+        self.write_prompt("tech-radar.blank.md", b" \n\t\n")
+        self.write_prompt("tech-radar.latin1.md", b"\xff\xfe variant")
+        for name in ("big", "blank", "latin1"):
+            with self.subTest(name):
+                with self.assertRaises(ConfigError) as ctx:
+                    read_prompt(self.task, self.paths, name)
+                self.assertNotIsInstance(ctx.exception, ConfinementError)
+        self.assertEqual(list_prompt_variants(self.task, self.paths), ("big", "blank", "latin1"))
 
     # --- other config errors ------------------------------------------------------------------------
 

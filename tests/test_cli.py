@@ -1,6 +1,7 @@
 """A3-10: the validate, run, tick and status commands."""
 
 import contextlib
+import hashlib
 import io
 import json
 import sys
@@ -71,6 +72,18 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("path_outside_config", err)
 
+    def test_validate_reads_prompt_variants(self):
+        self.write_settings()
+        variant = self.paths.prompts_dir / "tech-radar.v3.3.md"
+        variant.write_text("Гарний варіант.\n", encoding="utf-8")
+        code, out, err = self.main("validate")
+        self.assertEqual(code, 0, err)
+        self.assertIn("ok: 2 tasks, 2 model profiles", out)
+        variant.write_bytes(b"\xff\xfe prompt")
+        code, _, err = self.main("validate")
+        self.assertEqual(code, 2)
+        self.assertIn("config_invalid", err)
+
     # --- run ----------------------------------------------------------------------------------------
 
     def test_run_prints_the_public_record(self):
@@ -117,6 +130,21 @@ class CliTests(unittest.TestCase):
         code, _, err = self.main("run", "tech-radar", "--dry-run")
         self.assertEqual(code, 2)
         self.assertIn("no Vault root", err)
+
+    def test_run_with_a_prompt_variant(self):
+        variant = "Короткий варіант.\n"
+        (self.paths.prompts_dir / "tech-radar.v3.3.md").write_text(variant, encoding="utf-8")
+        with patch.object(cli, "make_orchestrator", self.fake_orchestrator):
+            code, out, err = self.main("run", "tech-radar", "--dry-run", "--prompt", "v3.3")
+        self.assertEqual(code, 0, err)
+        record = json.loads(out)
+        self.assertEqual(record["prompt"], {"variant": "v3.3", "sha256": hashlib.sha256(variant.encode()).hexdigest()})
+        self.assertEqual(self.vault.created, [])
+
+    def test_prompt_needs_dry_run(self):
+        code, _, err = self.main("run", "tech-radar", "--prompt", "v3.3")
+        self.assertEqual(code, 2)
+        self.assertIn("--prompt needs --dry-run", err)
 
     # --- tick and status ----------------------------------------------------------------------------
 

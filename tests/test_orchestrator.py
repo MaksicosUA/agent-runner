@@ -3,6 +3,7 @@
 import asyncio
 import dataclasses
 from datetime import date
+import hashlib
 import json
 from pathlib import Path
 import stat
@@ -12,7 +13,9 @@ import unittest
 from agent_runner.config import RunnerConfig, load_config
 from agent_runner.dedupe import DedupeLog
 from agent_runner.domain import RunReason, VaultNote
-from agent_runner.errors import ModelError, TaskDisabled, UnknownModel, UnknownTask, VaultError
+from agent_runner.errors import (
+    InvalidRequest, ModelError, TaskDisabled, UnknownModel, UnknownPrompt, UnknownTask, VaultError,
+)
 from agent_runner.journal import RunJournal
 from agent_runner.orchestrator import Orchestrator, RunRequest
 from tests.fakes import (
@@ -141,6 +144,32 @@ class OrchestratorTests(unittest.TestCase):
     def test_model_override_is_recorded(self):
         record = self.run_task(searched_answer(), model="claude", dry_run=True)
         self.assertEqual(record["model"], "claude")
+
+    # --- prompt variants ------------------------------------------------------------------------------
+
+    def test_dry_run_with_a_prompt_variant(self):
+        variant = "Знайди нове коротко.\n"
+        (self.paths.prompts_dir / "tech-radar.v3.3.md").write_text(variant, encoding="utf-8")
+        model = searched_answer()
+        record = self.run_task(model, dry_run=True, prompt="v3.3")
+        self.assertEqual(record["status"], "succeeded", record)
+        user = model.calls[0].messages[1].content
+        self.assertIn(variant, user)
+        self.assertNotIn("Знайди нові технології", user)
+        self.assertEqual(record["prompt"], {"variant": "v3.3", "sha256": hashlib.sha256(variant.encode()).hexdigest()})
+
+    def test_run_without_a_variant_records_the_main_prompt_hash(self):
+        record = self.run_task(searched_answer(), dry_run=True)
+        main = (self.paths.prompts_dir / "tech-radar.md").read_text(encoding="utf-8")
+        self.assertEqual(record["prompt"], {"variant": None, "sha256": hashlib.sha256(main.encode()).hexdigest()})
+
+    def test_prompt_variant_is_refused_for_a_write_run_and_when_unknown(self):
+        orchestrator = self.orchestrator(searched_answer())
+        with self.assertRaises(InvalidRequest):
+            orchestrator.prepare(RunRequest(task="tech-radar", dry_run=False, prompt="v3.3"))
+        with self.assertRaises(UnknownPrompt):
+            orchestrator.prepare(RunRequest(task="tech-radar", dry_run=True, prompt="nope"))
+        self.assertEqual(RunJournal(self.paths.runs_dir).records(), [])
 
     # --- failures -----------------------------------------------------------------------------------
 

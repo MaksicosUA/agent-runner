@@ -26,6 +26,7 @@ from collections.abc import Callable, Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 from pathlib import PurePosixPath
 import time
 from typing import Any
@@ -39,13 +40,16 @@ from .domain import (
     AgentItem, ArchiveOutcome, ModelProfile, NoteDraft, RejectedItem, RunReason, RunStatus, RunSummary, Task,
     VaultNote,
 )
-from .errors import ModelError, RunCancelled, RunnerError, TaskDisabled, UnknownModel, UnknownTask, VaultError
+from .errors import (
+    InvalidRequest, ModelError, RunCancelled, RunnerError, TaskDisabled, UnknownModel, UnknownPrompt, UnknownTask,
+    VaultError,
+)
 from .interfaces import Clock, ModelClient, SearchTools, VaultGateway
 from .journal import RunJournal
 from .models import make_model_client
 from .paths import RunnerPaths
 from .profile import load_profile, resolve_skill_links
-from .prompts import read_prompt
+from .prompts import list_prompt_variants, read_prompt
 from .render import NameRegistry, RunContext, RunStats, render_digest, render_note
 from .search_mcp import SeekRelayTools
 from .settings import SearchServerSettings
@@ -74,6 +78,7 @@ class RunRequest:
     reason: RunReason = RunReason.MANUAL
     model: str | None = None
     slot: datetime | None = None
+    prompt: str | None = None  # a prompt variant name; None is the task's main prompt
 
 
 def seekrelay_tools(settings: SearchServerSettings) -> ToolsFactory:
@@ -118,6 +123,11 @@ class Orchestrator:
             raise UnknownModel("no such model profile in models.yaml")
         if not task.enabled and not request.dry_run:
             raise TaskDisabled("the task is disabled; only a dry run is allowed")
+        if request.prompt is not None:
+            if not request.dry_run:
+                raise InvalidRequest("a prompt variant is only allowed for dry runs")
+            if request.prompt not in list_prompt_variants(task, self.paths):
+                raise UnknownPrompt("no such prompt variant")
         return task, profile
 
     def housekeeping(self, *, keep: Collection[str] = ()) -> None:
@@ -140,7 +150,8 @@ class Orchestrator:
         task, model_profile = self.prepare(request)
         local = self.clock.now().astimezone(ZoneInfo(task.timezone))
         run_id = self.journal.reserve(task.id, local)
-        state = RunState(run_id=run_id, task=task, request=request, model_profile=model_profile, created_at=local)
+        state = RunState(run_id=run_id, task=task, request=request, model_profile=model_profile, created_at=local,
+                         prompt_variant=request.prompt)
         self.journal.write(state.record())
         return state
 
@@ -189,7 +200,8 @@ class Orchestrator:
     # --- the pipeline -------------------------------------------------------------------------------
 
     async def _pipeline(self, state: "RunState", task: Task, model_profile: ModelProfile, day: date) -> None:
-        prompt = read_prompt(task, self.paths)
+        prompt = read_prompt(task, self.paths, state.request.prompt)
+        state.prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         profile = load_profile(self.vault, task.context.profile)
         notes = self.vault.list_notes()
         profile, unlinked = resolve_skill_links(profile, notes, self.vault.obsidian_prefix)
@@ -350,6 +362,8 @@ class RunState:
     urls_seen: list[str] = field(default_factory=list)
     tool_errors: list[str] = field(default_factory=list)
     served_models: list[str] = field(default_factory=list)
+    prompt_variant: str | None = None
+    prompt_sha256: str | None = None
     should_stop: Callable[[], bool] = lambda: False
 
     @property
@@ -393,6 +407,7 @@ class RunState:
             "dry_run": self.dry_run,
             "reason": self.request.reason.value,
             "model": self.model_profile.name,
+            "prompt": {"variant": self.prompt_variant, "sha256": self.prompt_sha256},
             "created_at": _iso(self.created_at),
             "started_at": _iso(self.started_at),
             "finished_at": _iso(self.finished_at),

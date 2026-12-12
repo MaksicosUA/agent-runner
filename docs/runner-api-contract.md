@@ -46,13 +46,16 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
       "model": "local-qwen",
       "next_slot": "2026-12-11T09:00:00+01:00",
       "missed_slot": null,
-      "last_run": {"id": "r-20261210-0900-tech-radar", "status": "succeeded", "finished_at": "2026-12-10T09:07:41+01:00"}
+      "last_run": {"id": "r-20261210-0900-tech-radar", "status": "succeeded", "finished_at": "2026-12-10T09:07:41+01:00"},
+      "prompt_variants": ["short", "v3.3"]
     }
   ]
 }
 ```
 
 `missed_slot` — час останнього слоту, який не виконано. Якщо пропусків немає, значення `null`.
+
+`prompt_variants` — назви варіантів промпту завдання (файли `<stem>.<variant>.md` поруч з основним промптом), за абеткою. Перелік перевіряє лише шлях файла; розмір і кодування перевіряються під час читання. Немає варіантів — порожній список.
 
 ### `POST /tick`
 
@@ -79,6 +82,7 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
 | `dry_run` | логічне | Типово **`true`**. Запис у Vault лише за явного `false`. |
 | `model` | рядок | Необов’язкове. Профіль із `models.yaml` замість профілю завдання. |
 | `reason` | рядок | `manual` (типово), `mcp_debug`, `schedule` або `catch_up`. Для `schedule` і `catch_up` потрібен явний `dry_run: false`. |
+| `prompt` | рядок | Необов’язкове. Варіант промпту, `^[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)*$`, до 32 знаків, має бути в `prompt_variants` завдання. Лише для пробного запуску: разом із `dry_run: false` — `400 invalid_request`. |
 | `if_older_than_h` | ціле 1–168 | Необов’язкове. Раннер пропускає запуск, якщо за останні N годин уже був успішний запуск цього завдання з `reason` `schedule` або `catch_up`. Для разових запусків поза розкладом. `AF · Pipeline` не використовує: пропущені слоти наздоганяє `/tick`. |
 
 Вимкнене завдання приймає лише `dry_run: true`. Відповідь `202`:
@@ -107,6 +111,7 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
   "dry_run": true,
   "reason": "manual",
   "model": "local-qwen",
+  "prompt": {"variant": null, "sha256": "3f9a…"},
   "created_at": "2026-12-10T14:32:05+01:00",
   "started_at": "2026-12-10T14:32:05+01:00",
   "finished_at": "2026-12-10T14:36:50+01:00",
@@ -121,6 +126,8 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
   "error": null
 }
 ```
+
+`prompt` — який промпт отримала модель: `variant` — назва варіанта або `null` для основного промпту, `sha256` — SHA-256 тексту промпту в UTF-8. До читання промпту (запуск у черзі чи збій раніше) `sha256` дорівнює `null`. Поле є в кожному записі, також у `GET /runs`: за ним групуються запуски для порівняння версій промпту.
 
 **Статуси:**
 
@@ -166,6 +173,7 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
 | 409 | `task_busy` | Це завдання вже в черзі або виконується |
 | 421 | `misdirected_request` | `Host` не збігається з адресою сервера |
 | 422 | `unknown_model` | `model` немає в `models.yaml` |
+| 422 | `unknown_prompt` | `prompt` немає серед варіантів промпту завдання |
 | 404 | `not_found` | Невідомий шлях |
 | 405 | `method_not_allowed` | Метод не підтримується цим ресурсом |
 | 500 | `config_invalid` | Файли завдань чи `models.yaml` не проходять перевірку. Подробиці лише в журналі сервера. |

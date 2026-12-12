@@ -35,11 +35,14 @@ from urllib.parse import parse_qsl, urlsplit
 
 from . import __version__
 from .config import RunnerConfig, load_config
-from .domain import RunReason, RunStatus
-from .errors import ConfigError, RunnerBusy, RunnerError, TaskDisabled, UnknownModel, UnknownTask
+from .domain import RunReason, RunStatus, Task
+from .errors import (
+    ConfigError, InvalidRequest, RunnerBusy, RunnerError, TaskDisabled, UnknownModel, UnknownPrompt, UnknownTask,
+)
 from .journal import RUN_ID, RunJournal, runner_lock
 from .orchestrator import Orchestrator, RunRequest, RunState, SystemClock
 from .paths import RunnerPaths
+from .prompts import is_variant_name, list_prompt_variants
 from .scheduler import DONE, SCHEDULED, slot_state, task_status
 
 MAX_BODY_BYTES = 4096
@@ -51,7 +54,7 @@ STOP_TIMEOUT_SECONDS = 30.0
 TASK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{43,256}$")  # at least 32 random bytes in base64url
-RUN_FIELDS = frozenset({"task", "dry_run", "model", "reason", "if_older_than_h"})
+RUN_FIELDS = frozenset({"task", "dry_run", "model", "reason", "if_older_than_h", "prompt"})
 _PRIVATE_V4 = tuple(ipaddress.ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 OrchestratorFactory = Callable[[RunnerConfig], Orchestrator]
@@ -203,17 +206,21 @@ class RunService:
     def tasks(self) -> dict[str, Any]:
         config = self._config()
         now = self._clock.now()
-        return {"tasks": [task_status(task, self.journal.records(task.id), now) for task in config.tasks.values()]}
+        return {"tasks": [{**task_status(task, self.journal.records(task.id), now),
+                           "prompt_variants": list(self._variants(task))} for task in config.tasks.values()]}
 
     def submit(self, body: Any) -> tuple[int, dict[str, Any]]:
         fields = _run_fields(body)
         config = self._config()
-        request = RunRequest(task=fields["task"], dry_run=fields["dry_run"], model=fields["model"], reason=fields["reason"])
+        request = RunRequest(task=fields["task"], dry_run=fields["dry_run"], model=fields["model"],
+                             reason=fields["reason"], prompt=fields["prompt"])
         task = config.tasks.get(request.task)
         if task is None:
             raise ApiError(404, "unknown_task", "no such task")
         if (request.model or task.model) not in config.models:
             raise ApiError(422, "unknown_model", "no such model profile in models.yaml")
+        if request.prompt is not None and request.prompt not in self._variants(task):
+            raise ApiError(422, "unknown_prompt", "no such prompt variant")
         if not task.enabled and not request.dry_run:
             raise ApiError(403, "task_disabled", "the task is disabled; only a dry run is allowed")
         hours = fields["if_older_than_h"]
@@ -276,6 +283,13 @@ class RunService:
 
     # internals
 
+    def _variants(self, task: Task) -> tuple[str, ...]:
+        """The task's prompt variants; a listing that fails for any reason is an empty one."""
+        try:
+            return list_prompt_variants(task, self.paths)
+        except RunnerError:
+            return ()
+
     def _config(self) -> RunnerConfig:
         try:
             return self._load(self.paths)
@@ -299,7 +313,9 @@ class RunService:
         orchestrator = self._factory(config)
         try:
             state = orchestrator.open_run(request)
-        except (UnknownTask, UnknownModel, TaskDisabled) as error:
+        except UnknownPrompt as error:  # the variant file went away after submit() checked it
+            raise ApiError(422, error.code, error.message) from None
+        except (UnknownTask, UnknownModel, TaskDisabled, InvalidRequest) as error:
             raise ApiError(400, error.code, error.message) from None
         job = _Job(state=state, orchestrator=orchestrator)
         self._jobs[job.run_id] = job
@@ -583,6 +599,11 @@ def _run_fields(body: Any) -> dict[str, Any]:
     model = body.get("model")
     if model is not None and (not isinstance(model, str) or not MODEL_NAME.match(model)):
         raise ApiError(400, "invalid_request", "model must be a model profile name")
+    prompt = body.get("prompt")
+    if prompt is not None and not is_variant_name(prompt):
+        raise ApiError(400, "invalid_request", "prompt must be a prompt variant name")
+    if prompt is not None and dry_run is not True:
+        raise ApiError(400, "invalid_request", "a prompt variant is only allowed for dry runs")
     reason_text = body.get("reason", RunReason.MANUAL.value)
     try:
         reason = RunReason(reason_text) if isinstance(reason_text, str) else None
@@ -595,7 +616,8 @@ def _run_fields(body: Any) -> dict[str, Any]:
     hours = body.get("if_older_than_h")
     if hours is not None and (type(hours) is not int or not 1 <= hours <= 168):
         raise ApiError(400, "invalid_request", "if_older_than_h must be an integer from 1 to 168")
-    return {"task": task, "dry_run": dry_run, "model": model, "reason": reason, "if_older_than_h": hours}
+    return {"task": task, "dry_run": dry_run, "model": model, "reason": reason, "if_older_than_h": hours,
+            "prompt": prompt}
 
 
 def _query(text: str) -> dict[str, str]:
