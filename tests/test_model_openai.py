@@ -261,11 +261,11 @@ class ResponseTests(unittest.IsolatedAsyncioTestCase):
 class TransportTests(unittest.IsolatedAsyncioTestCase):
     async def test_http_error_is_not_retried_and_hides_body_and_url(self):
         secret_profile = profile(base_url="http://user:secret@127.0.0.1:9/v1")
-        server = Server(httpx2.Response(500, content=b"prompt echo: private"))
+        server = Server(httpx2.Response(400, content=b"prompt echo: private"))
         with self.assertRaises(ModelError) as ctx:
             await complete(server.client(secret_profile))
         self.assertEqual(ctx.exception.code, "model_http_error")
-        self.assertIn("500", str(ctx.exception))
+        self.assertIn("400", str(ctx.exception))
         self.assertNotIn("private", str(ctx.exception))
         self.assertNotIn("secret", str(ctx.exception))
         self.assertEqual(len(server.requests), 1)
@@ -318,6 +318,26 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             await complete(server.client())
         self.assertEqual(ctx.exception.code, "model_timeout")
         self.assertEqual(len(server.requests), 1)
+
+    async def test_500_is_retried_then_success(self):
+        server = Server(
+            httpx2.Response(500),
+            reply({"role": "assistant", "content": "ok"}),
+        )
+        turn = await complete(server.client())
+        self.assertEqual(turn.text, "ok")
+        self.assertEqual(len(server.requests), 2)
+        self.assertEqual(server.sleeps, [2.0])
+
+    async def test_500_retries_are_limited_and_hide_the_body(self):
+        server = Server(*[httpx2.Response(500, content=b"prompt echo: private") for _ in range(3)])
+        with self.assertRaises(ModelError) as ctx:
+            await complete(server.client())
+        self.assertEqual(ctx.exception.code, "model_http_error")
+        self.assertIn("500", str(ctx.exception))
+        self.assertNotIn("private", str(ctx.exception))
+        self.assertEqual(len(server.requests), 1 + model_openai.MAX_RETRIES)
+        self.assertEqual(server.sleeps, [2.0, 4.0])
 
 
 class FactoryTests(unittest.IsolatedAsyncioTestCase):

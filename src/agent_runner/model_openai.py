@@ -14,6 +14,8 @@ Rules that are not obvious from the OpenAI API:
 - Without `usage` in the response, tokens are estimated as characters / 4, so token budgets still bind.
 - Proxy variables and .netrc are ignored (`trust_env=False`) and redirects are not followed, so the key
   never leaves for another host.
+- HTTP 500 is retried like 429 and 502–504: llama.cpp returns it when the sampled output does not match
+  the chat format, and a new sample usually passes.
 """
 
 import asyncio
@@ -32,7 +34,7 @@ from .errors import ModelError
 MAX_RESPONSE_BYTES = 8 << 20
 MAX_ARGUMENTS_CHARS = 64 << 10
 MAX_TOOL_NAME_CHARS = 128
-RETRY_STATUSES = frozenset({429, 502, 503, 504})
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 MAX_RETRIES = 2
 MAX_RETRY_DELAY = 10.0
 DEFAULT_READ_TIMEOUT = 600.0
