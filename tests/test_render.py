@@ -12,7 +12,7 @@ from agent_runner.domain import (
     Skill,
     Source,
 )
-from agent_runner.render import NameRegistry, RunContext, note_stem, render_digest, render_note
+from agent_runner.render import NameRegistry, REJECT_LABELS, RunContext, note_stem, render_digest, render_note
 from tests.helpers import make_sandbox
 
 
@@ -74,7 +74,7 @@ EXPECTED_DIGEST_BODY = """\
 - [[2026-12-10 · Other]]
 
 ## Відхилено
-- Fake tool — unknown_source
+- Fake tool — джерело не з результатів пошуку
 
 ## Архівування
 - [[2026-11-01 · Old]] → `09_archive/agent-feeds/jobs`
@@ -212,7 +212,7 @@ class RenderNoteTests(unittest.TestCase):
             run_notes="",
             names=names,
         )
-        self.assertIn("- bad title — schema", draft2.body)
+        self.assertIn("- bad title — не пройшов перевірку формату", draft2.body)
 
 
 class NoteStemTests(unittest.TestCase):
@@ -349,6 +349,14 @@ class DigestTests(unittest.TestCase):
         render_digest(self.ctx, created=[], rejected=[], archived=[], run_notes="", names=names)
         draft2 = render_digest(self.ctx, created=[], rejected=[], archived=[], run_notes="", names=names)
         self.assertEqual(draft2.path, "08_daily/agent-feeds/2026-12-10 tech-radar (2).md")
+
+    def test_every_reject_reason_has_a_label(self):
+        for reason in RejectReason:
+            self.assertIn(reason, REJECT_LABELS)
+            label = REJECT_LABELS[reason]
+            self.assertIsInstance(label, str)
+            self.assertTrue(len(label) > 0)
+            self.assertNotEqual(label, reason.value)
 
 
 class ImmutabilityTests(unittest.TestCase):

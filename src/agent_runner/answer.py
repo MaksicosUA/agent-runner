@@ -10,6 +10,8 @@ Two levels:
      returned, with its canonical form for dedupe;
    - every skill must be a profile skill (`skill_not_in_profile`); names are replaced by the profile's
      spelling;
+   - skills are normalized: a skill with level основний or робочий is dropped from skills_gap, and a skill
+     left in skills_gap is dropped from skills_match;
    - texts are neutralized; an item whose title or summary is empty after that is rejected (`schema`);
    - items beyond `max_items` are rejected (`limit`).
 
@@ -35,6 +37,8 @@ from .schemas import AGENT_OUTPUT_SCHEMA, load_schema
 MAX_ANSWER_CHARS = 256 * 1024
 MAX_PROBLEMS = 12
 MAX_ATTEMPTS = 2
+
+NOT_GAP_LEVELS = frozenset({"основний", "робочий"})
 
 TITLE_LEN = 120
 SUMMARY_LEN = 1200
@@ -130,6 +134,7 @@ class AnswerChecker:
                 published_at=entry.published_at or iso_date(source.get("published_at")),
             ))
 
+        levels: dict[str, str] = {}
         skills: dict[str, tuple[str, ...]] = {}
         for field in ("skills_match", "skills_gap"):
             names: list[str] = []
@@ -137,9 +142,22 @@ class AnswerChecker:
                 skill = find_skill(self._profile, name)
                 if skill is None:
                     return None, RejectReason.SKILL_NOT_IN_PROFILE, f"a {field} entry is not a profile skill"
+                levels[skill.name] = skill.level
                 if skill.name not in names:
                     names.append(skill.name)
             skills[field] = tuple(names)
+
+        # Normalize: high-level skills are not gaps; gap skills are not matches
+        normalized_gap = tuple(
+            name for name in skills["skills_gap"]
+            if " ".join(levels[name].split()).casefold() not in NOT_GAP_LEVELS
+        )
+        normalized_match = tuple(
+            name for name in skills["skills_match"]
+            if name not in normalized_gap
+        )
+        skills["skills_gap"] = normalized_gap
+        skills["skills_match"] = normalized_match
 
         summary = clean_prose(raw["summary"], SUMMARY_LEN)
         relevance = clean_prose(raw["relevance"], RELEVANCE_LEN)

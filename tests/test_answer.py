@@ -27,6 +27,11 @@ PROFILE = SkillsProfile(
     skills=(Skill("Python", "senior"), Skill("RAG", "middle"), Skill("Kubernetes", "junior")),
     goals="", search_constraints="",
 )
+UA_PROFILE = SkillsProfile(
+    skills=(Skill("MCP", "основний"), Skill("AI Agents", "робочий"), Skill("Local LLM inference", "базовий"),
+            Skill("Speech AI", " Базовий ")),
+    goals="", search_constraints="",
+)
 RETURNED = "https://Example.org/post/?ref=feed"
 CANONICAL = "https://example.org/post"
 
@@ -157,6 +162,51 @@ class CheckTests(unittest.TestCase):
         _, data = checker.problems(answer(item(), item(title="No skills", skills_match=[], skills_gap=[])))
         result = checker.check(data)
         self.assertEqual([i.title for i in result.items], ["No skills"])
+
+    def test_high_level_skills_are_not_gaps(self):
+        checker = AnswerChecker(profile=UA_PROFILE, ledger=ledger(), max_items=5)
+        _, data = checker.problems(answer(item(
+            title="Test",
+            skills_match=["Local LLM inference"],
+            skills_gap=["MCP", "AI Agents", "Speech AI"],
+        )))
+        result = checker.check(data)
+        self.assertEqual(result.items[0].skills_gap, ("Speech AI",))
+        self.assertEqual(result.items[0].skills_match, ("Local LLM inference",))
+        self.assertEqual(result.rejected, ())
+
+    def test_a_gap_skill_leaves_the_match_list(self):
+        checker = AnswerChecker(profile=UA_PROFILE, ledger=ledger(), max_items=5)
+        _, data = checker.problems(answer(item(
+            title="Test",
+            skills_match=["Local LLM inference", "Speech AI", "MCP"],
+            skills_gap=["local llm inference", "Speech AI"],
+        )))
+        result = checker.check(data)
+        self.assertEqual(result.items[0].skills_match, ("MCP",))
+        self.assertEqual(result.items[0].skills_gap, ("Local LLM inference", "Speech AI"))
+
+    def test_a_high_level_skill_in_both_lists_stays_a_match(self):
+        checker = AnswerChecker(profile=UA_PROFILE, ledger=ledger(), max_items=5)
+        _, data = checker.problems(answer(item(
+            title="Test",
+            skills_match=["MCP"],
+            skills_gap=["MCP"],
+        )))
+        result = checker.check(data)
+        self.assertEqual(result.items[0].skills_match, ("MCP",))
+        self.assertEqual(result.items[0].skills_gap, ())
+
+    def test_other_level_names_are_kept(self):
+        checker = AnswerChecker(profile=PROFILE, ledger=ledger(), max_items=5)
+        _, data = checker.problems(answer(item(
+            title="Test",
+            skills_match=["Python"],
+            skills_gap=["Kubernetes", "RAG"],
+        )))
+        result = checker.check(data)
+        self.assertEqual(result.items[0].skills_gap, ("Kubernetes", "RAG"))
+        self.assertEqual(result.items[0].skills_match, ("Python",))
 
     def test_texts_are_neutralized(self):
         result = self.check(item(

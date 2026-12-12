@@ -15,6 +15,7 @@ from .domain import (
     AgentItem,
     ArchiveOutcome,
     NoteDraft,
+    RejectReason,
     RejectedItem,
     SkillsProfile,
     Task,
@@ -22,6 +23,14 @@ from .domain import (
 
 MAX_STEM = 100
 FORBIDDEN_NAME_CHARS = '[]|#^/\\:*?"<>'
+
+REJECT_LABELS = {
+    RejectReason.UNKNOWN_SOURCE: "джерело не з результатів пошуку",
+    RejectReason.DUPLICATE: "дубль уже знайденого",
+    RejectReason.SCHEMA: "не пройшов перевірку формату",
+    RejectReason.SKILL_NOT_IN_PROFILE: "навички немає в профілі",
+    RejectReason.LIMIT: "понад ліміт пунктів",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,7 +260,7 @@ def render_digest(
     if rejected:
         for r in rejected:
             title_clean = _one_line(r.title)
-            lines.append(f"- {title_clean} — {r.reason.value}")
+            lines.append(f"- {title_clean} — {REJECT_LABELS.get(r.reason, r.reason.value)}")
     else:
         lines.append("—")
     lines.append("")
