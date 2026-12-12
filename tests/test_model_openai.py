@@ -6,7 +6,7 @@ import httpx2
 
 from agent_runner import model_openai
 from agent_runner.domain import ChatMessage, ModelProfile, ToolCall, ToolSpec
-from agent_runner.errors import ModelError
+from agent_runner.errors import ModelError, server_error_fields, SERVER_MESSAGE_LEN
 from agent_runner.model_openai import OpenAICompatibleClient
 from agent_runner.models import make_model_client, resolve_api_key
 
@@ -268,6 +268,8 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("400", str(ctx.exception))
         self.assertNotIn("private", str(ctx.exception))
         self.assertNotIn("secret", str(ctx.exception))
+        self.assertIsNone(ctx.exception.server_type)
+        self.assertIsNone(ctx.exception.server_message)
         self.assertEqual(len(server.requests), 1)
 
     async def test_redirect_is_not_followed(self):
@@ -319,6 +321,14 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.code, "model_timeout")
         self.assertEqual(len(server.requests), 1)
 
+    async def test_error_body_is_read_with_a_limit(self):
+        server = Server(httpx2.Response(400, json={"error": {"type": "server_error", "message": "x" * 10000}}))
+        with self.assertRaises(ModelError) as ctx:
+            await complete(server.client())
+        self.assertIsNone(ctx.exception.server_type)
+        self.assertIsNone(ctx.exception.server_message)
+        self.assertNotIn("xxx", str(ctx.exception))
+
     async def test_500_is_retried_then_success(self):
         server = Server(
             httpx2.Response(500),
@@ -330,14 +340,47 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(server.sleeps, [2.0])
 
     async def test_500_retries_are_limited_and_hide_the_body(self):
-        server = Server(*[httpx2.Response(500, content=b"prompt echo: private") for _ in range(3)])
+        server = Server(*[httpx2.Response(500, json={"error": {"code": 500, "type": "server_error", "message": "The model produced output that does not match the expected peg-native format"}}) for _ in range(3)])
         with self.assertRaises(ModelError) as ctx:
             await complete(server.client())
         self.assertEqual(ctx.exception.code, "model_http_error")
         self.assertIn("500", str(ctx.exception))
-        self.assertNotIn("private", str(ctx.exception))
+        self.assertNotIn("peg-native", str(ctx.exception))
+        self.assertEqual(ctx.exception.server_type, "server_error")
+        self.assertEqual(ctx.exception.server_message, "The model produced output that does not match the expected peg-native format")
         self.assertEqual(len(server.requests), 1 + model_openai.MAX_RETRIES)
         self.assertEqual(server.sleeps, [2.0, 4.0])
+
+
+class ServerErrorFieldsTests(unittest.TestCase):
+    def test_bytes_json(self):
+        st, sm = server_error_fields(b'{"error": {"type": "server_error", "message": "ok"}}')
+        self.assertEqual(st, "server_error")
+        self.assertEqual(sm, "ok")
+
+    def test_str_and_dict_input(self):
+        st1, sm1 = server_error_fields('{"error": {"type": "server_error", "message": "ok"}}')
+        st2, sm2 = server_error_fields({"error": {"type": "server_error", "message": "ok"}})
+        self.assertEqual((st1, sm1), (st2, sm2))
+
+    def test_invalid_type(self):
+        st, sm = server_error_fields('{"error": {"type": "Server Error!", "message": "ok"}}')
+        self.assertIsNone(st)
+        self.assertEqual(sm, "ok")
+
+    def test_message_cleaning(self):
+        st, sm = server_error_fields({"error": {"type": "server_error", "message": "line1\nline2\x00\x1b[31m  end"}})
+        self.assertEqual(sm, "line1 line2 [31m end")
+
+    def test_message_truncation(self):
+        _, sm = server_error_fields({"error": {"type": "server_error", "message": "a" * 1000}})
+        self.assertEqual(len(sm), SERVER_MESSAGE_LEN)
+
+    def test_none_and_invalid_inputs(self):
+        for inp in [None, b"not json", b"[]", {"error": "text"}, {"error": {"type": 5, "message": 5}}]:
+            st, sm = server_error_fields(inp)
+            self.assertIsNone(st)
+            self.assertIsNone(sm)
 
 
 class FactoryTests(unittest.IsolatedAsyncioTestCase):

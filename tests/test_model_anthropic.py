@@ -222,6 +222,8 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.code, "model_http_error")
         self.assertIn("400", str(ctx.exception))
         self.assertNotIn("private", str(ctx.exception))
+        self.assertEqual(ctx.exception.server_type, "invalid_request_error")
+        self.assertEqual(ctx.exception.server_message, "private text")
         self.assertEqual(len(api.requests), 1)
 
     async def test_redirect_is_not_followed(self):

@@ -4,6 +4,13 @@ The codes are part of the contract: they appear in run journals, in CLI JSON out
 in the HTTP API (docs/runner-api-contract.md). Messages must never carry secrets, profile text or web text.
 """
 
+import json
+import re
+import unicodedata
+
+SERVER_MESSAGE_LEN = 300
+_SERVER_TYPE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
 
 class RunnerError(Exception):
     """Base class. `code` is machine-readable, `exit_code` is used by the CLI."""
@@ -83,6 +90,58 @@ class ModelError(RunnerError):
     """The model server failed or returned an unusable response."""
 
     code = "model_error"
+
+    def __init__(self, message: str, *, code: str | None = None,
+                 server_type: str | None = None, server_message: str | None = None) -> None:
+        super().__init__(message, code=code)
+        self.server_type = server_type
+        self.server_message = server_message
+
+
+def server_error_fields(body: object) -> tuple[str | None, str | None]:
+    """`error.type` and `error.message` from a model server's error body (bytes, str or parsed JSON).
+
+    The body is untrusted: the type must look like an identifier, the message loses control characters and
+    is cut to SERVER_MESSAGE_LEN. Anything else gives (None, None). The result never goes into a message.
+    """
+    if isinstance(body, bytes):
+        text = body.decode("utf-8", errors="replace")
+    elif isinstance(body, str):
+        text = body
+    else:
+        text = None
+
+    if text is not None:
+        try:
+            parsed = json.loads(text)
+        except (ValueError, RecursionError):
+            return None, None
+    else:
+        parsed = body
+
+    if not isinstance(parsed, dict):
+        return None, None
+    error = parsed.get("error")
+    if not isinstance(error, dict):
+        return None, None
+
+    raw_type = error.get("type")
+    if isinstance(raw_type, str) and _SERVER_TYPE.fullmatch(raw_type):
+        server_type = raw_type
+    else:
+        server_type = None
+
+    raw_message = error.get("message")
+    if isinstance(raw_message, str):
+        cleaned = "".join(" " if unicodedata.category(ch).startswith("C") else ch for ch in raw_message)
+        cleaned = " ".join(cleaned.split())
+        if len(cleaned) > SERVER_MESSAGE_LEN:
+            cleaned = cleaned[:SERVER_MESSAGE_LEN]
+        server_message = cleaned if cleaned else None
+    else:
+        server_message = None
+
+    return server_type, server_message
 
 
 class VaultError(RunnerError):

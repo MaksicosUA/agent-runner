@@ -29,9 +29,10 @@ from typing import Any
 import httpx2
 
 from .domain import ChatMessage, ModelProfile, ModelTurn, ToolCall, ToolSpec
-from .errors import ModelError
+from .errors import ModelError, server_error_fields
 
 MAX_RESPONSE_BYTES = 8 << 20
+MAX_ERROR_BYTES = 4096
 MAX_ARGUMENTS_CHARS = 64 << 10
 MAX_TOOL_NAME_CHARS = 128
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -158,7 +159,9 @@ class OpenAICompatibleClient:
                 attempt += 1
                 await self._sleep(_retry_delay(retry_after, attempt))
                 continue
-            raise ModelError(self._say(f"returned HTTP {status}"), code="model_http_error")
+            server_type, server_message = server_error_fields(raw)
+            raise ModelError(self._say(f"returned HTTP {status}"), code="model_http_error",
+                             server_type=server_type, server_message=server_message)
 
         try:
             return json.loads(raw)
@@ -168,7 +171,14 @@ class OpenAICompatibleClient:
     async def _send(self, body: dict[str, Any]) -> tuple[int, str | None, bytes]:
         async with self._client.stream("POST", self._url, json=body) as response:
             if response.status_code != 200:
-                return response.status_code, response.headers.get("retry-after"), b""
+                raw: list[bytes] = []
+                size = 0
+                async for chunk in response.aiter_bytes():
+                    raw.append(chunk)
+                    size += len(chunk)
+                    if size >= MAX_ERROR_BYTES:
+                        break
+                return response.status_code, response.headers.get("retry-after"), b"".join(raw)[:MAX_ERROR_BYTES]
             chunks: list[bytes] = []
             size = 0
             async for chunk in response.aiter_bytes():

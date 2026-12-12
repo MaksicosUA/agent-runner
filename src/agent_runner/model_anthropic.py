@@ -24,7 +24,7 @@ import anthropic
 import httpx2
 
 from .domain import ChatMessage, ModelProfile, ModelTurn, ToolCall, ToolSpec
-from .errors import ModelError
+from .errors import ModelError, server_error_fields
 
 API_BASE_URL = "https://api.anthropic.com"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -108,7 +108,9 @@ class AnthropicClient:
         except anthropic.APIConnectionError:
             raise ModelError(self._say("is unreachable"), code="model_unreachable") from None
         except anthropic.APIStatusError as error:
-            raise ModelError(self._say(f"returned HTTP {error.status_code}"), code="model_http_error") from None
+            server_type, server_message = server_error_fields(error.body)
+            raise ModelError(self._say(f"returned HTTP {error.status_code}"), code="model_http_error",
+                             server_type=server_type, server_message=server_message) from None
         except anthropic.APIError:
             raise ModelError(self._say("returned an unusable response"), code="model_bad_response") from None
         try:
