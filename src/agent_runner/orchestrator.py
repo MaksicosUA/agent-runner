@@ -210,7 +210,7 @@ class Orchestrator:
         max_output = model_profile.max_output_tokens or DEFAULT_MAX_OUTPUT_TOKENS
         async with self.model_factory(model_profile) as model, self.tools_factory(task) as tools:
             loop = AgentLoop(model=model, tools=tools, task=task, profile=profile, clock=self.clock,
-                             max_output_tokens=max_output)
+                             max_output_tokens=max_output, day=day)
             try:
                 agent = await loop.run(messages)
             finally:

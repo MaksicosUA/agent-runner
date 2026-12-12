@@ -29,6 +29,8 @@ REJECT_LABELS = {
     RejectReason.DUPLICATE: "дубль уже знайденого",
     RejectReason.SCHEMA: "не пройшов перевірку формату",
     RejectReason.SKILL_NOT_IN_PROFILE: "навички немає в профілі",
+    RejectReason.WEAK_SOURCE: "перше джерело — головна сторінка чи добірка",
+    RejectReason.STALE: "усі джерела старші за вікно пошуку",
     RejectReason.LIMIT: "понад ліміт пунктів",
 }
 

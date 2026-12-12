@@ -136,7 +136,7 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
 **Журнал** (`detail=full`) містить:
 - `queries` — запити до `web_search`;
 - `urls_seen` — побачені URL;
-- `accepted` і `rejected` — прийняті й відхилені пункти, відхилені з причиною (`unknown_source`, `duplicate`, `schema`, `skill_not_in_profile`, `limit`);
+- `accepted` і `rejected` — прийняті й відхилені пункти, відхилені з причиною (`unknown_source`, `duplicate`, `schema`, `skill_not_in_profile`, `weak_source`, `stale`, `limit`);
 - `warnings`;
 - `server_error` — `type` і `message` з тіла відповіді сервера моделі, якщо запуск упав на помилці HTTP і сервер їх повернув; інакше `null`. Повідомлення очищене від керівних символів і обрізане до 300 знаків. Поле недовірене: сервер може повторити в ньому вивід моделі. У `error_message` тіло відповіді не потрапляє;
 - `drafts` — готовий Markdown нотаток, лише для `dry_run`.

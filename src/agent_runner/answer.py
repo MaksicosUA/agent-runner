@@ -8,10 +8,16 @@ Two levels:
 2. Each item is then checked on its own and rejected with a reason, without a retry:
    - every source URL must be in the run's URL ledger (`unknown_source`), and the note gets the URL the tool
      returned, with its canonical form for dedupe;
+   - the first source must be a primary one: a bare homepage, a GitHub awesome list or a listicle title
+     rejects the item (`weak_source`);
+   - when the run date and the search window are known, an item whose every source is dated before the
+     window plus one grace day is rejected (`stale`);
    - every skill must be a profile skill (`skill_not_in_profile`); names are replaced by the profile's
      spelling;
    - skills are normalized: a skill with level основний or робочий is dropped from skills_gap, and a skill
      left in skills_gap is dropped from skills_match;
+   - a `facts.license` value that is not a license name (Proprietary, Open-weight, free, …) is dropped and
+     the item stays;
    - texts are neutralized; an item whose title or summary is empty after that is rejected (`schema`);
    - items beyond `max_items` are rejected (`limit`).
 
@@ -21,9 +27,11 @@ rejected items are neutralized like accepted ones, because the digest lists them
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date, timedelta
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
 
@@ -40,6 +48,22 @@ MAX_ATTEMPTS = 2
 
 NOT_GAP_LEVELS = frozenset({"основний", "робочий"})
 
+# Values the model puts into facts.license that are not license names; the fact is dropped.
+NOT_LICENSES = frozenset({
+    "proprietary", "open weight", "open weights", "open source", "free", "freeware", "unknown",
+    "n/a", "none", "closed", "closed source", "commercial",
+})
+# search.time_range → window in days for the stale check.
+WINDOW_DAYS = {"day": 1, "week": 7, "month": 31, "year": 366}
+# Extra day for time zones and search engines that date pages in UTC.
+STALE_GRACE_DAYS = 1
+_LISTICLE = (
+    re.compile(r"\b(?:top|best)\s+\d{1,3}\b"),
+    re.compile(r"\bbest\s+(?!practices?\b)(?:\w+\s+){0,3}?(?:llms?|models|tools|frameworks|libraries|apps|alternatives)\b"),
+    re.compile(r"\b(?:alternatives\s+to|list\s+of|roundup)\b"),
+    re.compile(r"\b(?:release|model)s?\s+tracker\b"),
+)
+
 TITLE_LEN = 120
 SUMMARY_LEN = 1200
 RELEVANCE_LEN = 800
@@ -53,6 +77,11 @@ _FENCE = re.compile(r"^```[a-zA-Z]*\s*\n(?P<body>.*)\n```$", re.DOTALL)
 _SAFE_MESSAGES = frozenset({"required"})
 # Path segments that are schema property names; anything else in a path (a fact key) came from the model.
 _SAFE_SEGMENT = re.compile(r"^[a-z_]{1,32}$")
+
+
+def window_days_for(time_range: str | None) -> int | None:
+    """The stale-check window in days for a `search.time_range`; None when the task sets no range."""
+    return None if time_range is None else WINDOW_DAYS.get(time_range)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,10 +101,15 @@ class RetryRequest:
 
 
 class AnswerChecker:
-    def __init__(self, *, profile: SkillsProfile, ledger: UrlLedger, max_items: int) -> None:
+    def __init__(
+        self, *, profile: SkillsProfile, ledger: UrlLedger, max_items: int,
+        day: date | None = None, window_days: int | None = None,
+    ) -> None:
         self._profile = profile
         self._ledger = ledger
         self._max_items = max_items
+        self._day = day
+        self._window_days = window_days
         self._validator = Draft202012Validator(load_schema(AGENT_OUTPUT_SCHEMA))
 
     def problems(self, text: str) -> tuple[tuple[str, ...], Any]:
@@ -121,6 +155,7 @@ class AnswerChecker:
     def _item(self, raw: Mapping[str, Any], title: str) -> tuple[AgentItem | None, RejectReason, str]:
         sources: list[Source] = []
         seen: set[str] = set()
+        weak = False
         for source in raw["sources"]:
             entry = self._ledger.lookup(source["url"])
             if entry is None:
@@ -129,10 +164,19 @@ class AnswerChecker:
                 continue
             seen.add(entry.canonical_url)
             source_title = clean_title(source["title"], SOURCE_TITLE_LEN) or clean_title(entry.title, SOURCE_TITLE_LEN)
+            if not sources:
+                weak = _is_weak_source(entry.url, entry.title, source["title"])
             sources.append(Source(
                 url=entry.url, canonical_url=entry.canonical_url, title=source_title or entry.url,
                 published_at=entry.published_at or iso_date(source.get("published_at")),
             ))
+        if weak:
+            return None, RejectReason.WEAK_SOURCE, "the first source is a bare homepage or a listicle"
+        if self._day is not None and self._window_days is not None:
+            cutoff = self._day - timedelta(days=self._window_days + STALE_GRACE_DAYS)
+            dates = [source.published_at for source in sources]
+            if dates and all(d is not None and date.fromisoformat(d) < cutoff for d in dates):
+                return None, RejectReason.STALE, "every source date is older than the search window"
 
         levels: dict[str, str] = {}
         skills: dict[str, tuple[str, ...]] = {}
@@ -166,8 +210,9 @@ class AnswerChecker:
         facts: dict[str, str] = {}
         for key, value in raw["facts"].items():
             value = clean_inline(value, FACT_LEN)
-            if value:
-                facts[key] = value
+            if not value or (key == "license" and not _license_name(value)):
+                continue
+            facts[key] = value
         item = AgentItem(
             title=title, summary=summary, relevance=relevance,
             skills_match=skills["skills_match"], skills_gap=skills["skills_gap"],
@@ -243,3 +288,21 @@ def _describe(error) -> str:
                            "maxProperties", "uniqueItems"):
         return f"{path}: violates {error.validator} {json.dumps(error.validator_value, ensure_ascii=False)}"
     return f"{path}: violates {error.validator}"
+
+
+def _license_name(value: str) -> bool:
+    """True when the value names a license rather than describing the licence situation."""
+    normalized = " ".join(value.casefold().replace("-", " ").replace("_", " ").split())
+    return normalized not in NOT_LICENSES
+
+
+def _is_weak_source(url: str, *titles: str) -> bool:
+    """True for a bare homepage, a GitHub awesome list or a listicle title."""
+    parts = urlsplit(url)
+    if parts.path in ("", "/") and not parts.query:
+        return True
+    if any(segment.casefold().startswith("awesome-") for segment in parts.path.split("/")):
+        return True
+    path = re.sub(r"[-_/.]", " ", parts.path).casefold()
+    text = " ".join([title.casefold() for title in titles] + [path])
+    return any(pattern.search(text) is not None for pattern in _LISTICLE)

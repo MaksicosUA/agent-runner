@@ -1,4 +1,5 @@
 import dataclasses
+from datetime import date
 import time
 import unittest
 
@@ -26,10 +27,10 @@ def task_with(**limits):
     return dataclasses.replace(task, limits=dataclasses.replace(task.limits, **limits))
 
 
-def loop(model, tools=None, *, task=None, clock=None) -> AgentLoop:
+def loop(model, tools=None, *, task=None, clock=None, day=None) -> AgentLoop:
     return AgentLoop(
         model=model, tools=tools or FakeSearchTools(), task=task or example_task(), profile=PROFILE,
-        clock=clock or ManualClock(), max_output_tokens=2048,
+        clock=clock or ManualClock(), max_output_tokens=2048, day=day,
     )
 
 
@@ -246,6 +247,17 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ModelError) as ctx:
             await loop(model).run(START)
         self.assertEqual(ctx.exception.code, "model_refused")
+
+    async def test_stale_answer_is_rejected_with_a_run_date(self):
+        model = FakeModel(calls(search_call()), text(answer_json("https://example.org/1-1")))
+        run = await loop(model, day=date(2026, 12, 20)).run(START)
+        self.assertEqual(run.answer.items, ())
+        self.assertEqual(run.answer.rejected[0].reason, RejectReason.STALE)
+
+    async def test_fresh_answer_is_kept_with_a_run_date(self):
+        model = FakeModel(calls(search_call()), text(answer_json("https://example.org/1-1")))
+        run = await loop(model, day=date(2026, 12, 10)).run(START)
+        self.assertEqual(len(run.answer.items), 1)
 
 
 if __name__ == "__main__":

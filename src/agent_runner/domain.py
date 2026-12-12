@@ -40,6 +40,8 @@ class RejectReason(StrEnum):
     DUPLICATE = "duplicate"
     SCHEMA = "schema"
     SKILL_NOT_IN_PROFILE = "skill_not_in_profile"
+    WEAK_SOURCE = "weak_source"
+    STALE = "stale"
     LIMIT = "limit"
 
 

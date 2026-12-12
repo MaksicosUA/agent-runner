@@ -10,7 +10,9 @@ import subprocess
 import textwrap
 import unittest
 
-from agent_runner.answer import AnswerChecker, AnswerReview, CheckedAnswer, RetryRequest, retry_message
+from agent_runner.answer import (
+    AnswerChecker, AnswerReview, CheckedAnswer, RetryRequest, retry_message, window_days_for,
+)
 from agent_runner.config import load_config
 from agent_runner.domain import RejectReason, SearchHit, SearchResult, Skill, SkillsProfile
 from agent_runner.errors import OutputInvalid
@@ -42,6 +44,12 @@ def ledger() -> UrlLedger:
         SearchHit(RETURNED, CANONICAL, "Release notes", published_at="2026-12-05T08:00:00Z"),
         SearchHit("https://docs.example.com/guide", "https://docs.example.com/guide", "Guide"),
     ), llm_text="untrusted"))
+    return result
+
+
+def ledger_of(*hits: SearchHit) -> UrlLedger:
+    result = UrlLedger()
+    result.record_search(SearchResult(hits=hits, llm_text="x"))
     return result
 
 
@@ -122,6 +130,11 @@ class CheckTests(unittest.TestCase):
         problems, data = self.checker.problems(answer(*items, run_notes=run_notes))
         self.assertEqual(problems, ())
         return self.checker.check(data)
+
+    def check_with(self, checker: AnswerChecker, *items: dict) -> CheckedAnswer:
+        problems, data = checker.problems(answer(*items))
+        self.assertEqual(problems, ())
+        return checker.check(data)
 
     def test_sources_take_the_returned_url(self):
         result = self.check(item())
@@ -231,6 +244,160 @@ class CheckTests(unittest.TestCase):
         self.assertEqual([(r.title, r.reason) for r in result.rejected],
                          [("Two", RejectReason.SKILL_NOT_IN_PROFILE), ("Four", RejectReason.LIMIT)])
         self.assertEqual(result.proposed, 4)
+
+    # --- A4-6: non-license values, weak first source, stale sources --------------------------------
+
+    def stale_checker(self, *hits: SearchHit) -> AnswerChecker:
+        return AnswerChecker(
+            profile=PROFILE, ledger=ledger_of(*hits), max_items=5, day=date(2026, 12, 20), window_days=7,
+        )
+
+    def test_non_license_values_are_dropped(self):
+        for value in ("Proprietary", "Open-weight", " free ", "Unknown", "open_source", "N/A"):
+            with self.subTest(value=value):
+                result = self.check(item(facts={"kind": "model", "license": value}))
+                self.assertEqual(len(result.items), 1)
+                self.assertNotIn("license", result.items[0].facts)
+                self.assertEqual(result.items[0].facts["kind"], "model")
+
+    def test_real_license_names_are_kept(self):
+        for value in ("Apache-2.0", "MIT", "Llama 3.1 Community License"):
+            with self.subTest(value=value):
+                result = self.check(item(facts={"kind": "model", "license": value}))
+                self.assertEqual(result.items[0].facts["license"], value)
+
+    def test_bare_homepage_first_source_rejects_the_item(self):
+        for url in ("https://www.lmsys.org/", "https://lmsys.org"):
+            with self.subTest(url=url):
+                checker = AnswerChecker(
+                    profile=PROFILE, ledger=ledger_of(SearchHit(url, url, "LMSYS Org")), max_items=5,
+                )
+                result = self.check_with(checker, item(sources=[{"url": url, "title": "LMSYS Org"}]))
+                self.assertEqual(result.items, ())
+                self.assertEqual(result.rejected[0].reason, RejectReason.WEAK_SOURCE)
+                self.assertEqual(result.rejected[0].detail, "the first source is a bare homepage or a listicle")
+
+    def test_homepage_as_second_source_is_fine(self):
+        checker = AnswerChecker(
+            profile=PROFILE,
+            ledger=ledger_of(
+                SearchHit(CANONICAL, CANONICAL, "Release notes"),
+                SearchHit("https://www.lmsys.org/", "https://www.lmsys.org/", "LMSYS Org"),
+            ),
+            max_items=5,
+        )
+        result = self.check_with(checker, item(sources=[
+            {"url": CANONICAL, "title": "Release notes"},
+            {"url": "https://www.lmsys.org/", "title": "LMSYS Org"},
+        ]))
+        self.assertEqual(len(result.items), 1)
+
+    def test_homepage_with_query_is_not_bare(self):
+        url = "https://blog.example/?p=42"
+        checker = AnswerChecker(profile=PROFILE, ledger=ledger_of(SearchHit(url, url, "Release notes")), max_items=5)
+        result = self.check_with(checker, item(sources=[{"url": url, "title": "Release notes"}]))
+        self.assertEqual(len(result.items), 1)
+
+    def test_listicle_first_source_rejects_the_item(self):
+        cases = (
+            ("https://www.thundercompute.com/blog/best-open-source-llms", "Best Open Source LLMs (December 2026)"),
+            ("https://example.net/top-10-ai-tools-2026", "Ten tools"),
+            ("https://benchlm.ai/model-updates", "New AI Models: Live Release Tracker (Last 24 Hours)"),
+            ("https://github.com/someone/awesome-llm-apps", "someone/llm-apps"),
+            ("https://example.net/news/x", "7 Alternatives to LangChain"),
+        )
+        for url, tool_title in cases:
+            with self.subTest(url=url):
+                checker = AnswerChecker(
+                    profile=PROFILE, ledger=ledger_of(SearchHit(url, url, tool_title)), max_items=5,
+                )
+                result = self.check_with(checker, item(sources=[{"url": url, "title": tool_title}]))
+                self.assertEqual(result.items, ())
+                self.assertEqual(result.rejected[0].reason, RejectReason.WEAK_SOURCE)
+
+    def test_best_practices_is_not_a_listicle(self):
+        url = "https://docs.example.net/guides/prompt-caching"
+        title = "Best practices for building LLM tools"
+        checker = AnswerChecker(profile=PROFILE, ledger=ledger_of(SearchHit(url, url, title)), max_items=5)
+        result = self.check_with(checker, item(sources=[{"url": url, "title": title}]))
+        self.assertEqual(len(result.items), 1)
+
+    def test_listicle_as_second_source_is_fine(self):
+        url = "https://www.thundercompute.com/blog/best-open-source-llms"
+        title = "Best Open Source LLMs (December 2026)"
+        checker = AnswerChecker(
+            profile=PROFILE,
+            ledger=ledger_of(SearchHit(CANONICAL, CANONICAL, "Release notes"), SearchHit(url, url, title)),
+            max_items=5,
+        )
+        result = self.check_with(checker, item(sources=[
+            {"url": CANONICAL, "title": "Release notes"}, {"url": url, "title": title},
+        ]))
+        self.assertEqual(len(result.items), 1)
+
+    def test_unknown_source_wins_over_weak_source(self):
+        checker = AnswerChecker(
+            profile=PROFILE,
+            ledger=ledger_of(SearchHit("https://www.lmsys.org/", "https://www.lmsys.org/", "LMSYS Org")),
+            max_items=5,
+        )
+        result = self.check_with(checker, item(sources=[
+            {"url": "https://www.lmsys.org/", "title": "LMSYS Org"},
+            {"url": "https://example.org/invented", "title": "x"},
+        ]))
+        self.assertEqual(result.items, ())
+        self.assertEqual(result.rejected[0].reason, RejectReason.UNKNOWN_SOURCE)
+
+    def test_all_sources_older_than_window_reject_the_item(self):
+        checker = self.stale_checker(
+            SearchHit("https://example.org/a", "https://example.org/a", "Old", published_at="2026-12-05"),
+            SearchHit("https://example.org/b", "https://example.org/b", "Older", published_at="2026-12-11"),
+        )
+        result = self.check_with(checker, item(sources=[
+            {"url": "https://example.org/a", "title": "Old"}, {"url": "https://example.org/b", "title": "Older"},
+        ]))
+        self.assertEqual(result.items, ())
+        self.assertEqual(result.rejected[0].reason, RejectReason.STALE)
+        self.assertEqual(result.rejected[0].detail, "every source date is older than the search window")
+
+    def test_one_source_inside_the_window_keeps_the_item(self):
+        checker = self.stale_checker(
+            SearchHit("https://example.org/a", "https://example.org/a", "Old", published_at="2026-12-05"),
+            SearchHit("https://example.org/b", "https://example.org/b", "Fresh", published_at="2026-12-12"),
+        )
+        result = self.check_with(checker, item(sources=[
+            {"url": "https://example.org/a", "title": "Old"}, {"url": "https://example.org/b", "title": "Fresh"},
+        ]))
+        self.assertEqual(len(result.items), 1)
+
+    def test_an_undated_source_keeps_the_item(self):
+        checker = self.stale_checker(
+            SearchHit("https://example.org/a", "https://example.org/a", "Old", published_at="2026-12-05"),
+            SearchHit("https://example.org/b", "https://example.org/b", "Undated"),
+        )
+        result = self.check_with(checker, item(sources=[
+            {"url": "https://example.org/a", "title": "Old"}, {"url": "https://example.org/b", "title": "Undated"},
+        ]))
+        self.assertEqual(len(result.items), 1)
+
+    def test_model_date_counts_when_the_tool_has_none(self):
+        checker = self.stale_checker(SearchHit("https://example.org/a", "https://example.org/a", "Old"))
+        result = self.check_with(checker, item(sources=[
+            {"url": "https://example.org/a", "title": "Old", "published_at": "2026-11-01"},
+        ]))
+        self.assertEqual(result.items, ())
+        self.assertEqual(result.rejected[0].reason, RejectReason.STALE)
+
+    def test_without_a_run_date_nothing_is_stale(self):
+        result = self.check(item())
+        self.assertEqual(len(result.items), 1)
+
+    def test_window_days_for(self):
+        self.assertEqual(window_days_for("day"), 1)
+        self.assertEqual(window_days_for("week"), 7)
+        self.assertEqual(window_days_for("month"), 31)
+        self.assertEqual(window_days_for("year"), 366)
+        self.assertIsNone(window_days_for(None))
 
 
 class ReviewTests(unittest.TestCase):

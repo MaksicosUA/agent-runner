@@ -25,9 +25,10 @@ The assistant message of each turn carries `ModelTurn.replay` unchanged (Anthrop
 import asyncio
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, TypeVar
 
-from .answer import AnswerChecker, AnswerReview, CheckedAnswer
+from .answer import AnswerChecker, AnswerReview, CheckedAnswer, window_days_for
 from .bounds import ArgumentError, extract_arguments, search_arguments
 from .domain import ChatMessage, SkillsProfile, Task, ToolCall, ToolName, ToolSpec
 from .errors import BudgetExceeded, ModelError, ToolCallError
@@ -96,6 +97,7 @@ class AgentLoop:
         profile: SkillsProfile,
         clock: Clock,
         max_output_tokens: int,
+        day: date | None = None,
     ) -> None:
         self._model = model
         self._tools = tools
@@ -105,7 +107,10 @@ class AgentLoop:
         self._max_output_tokens = max_output_tokens
         self._schema = load_schema(AGENT_OUTPUT_SCHEMA)
         self.ledger = UrlLedger()
-        self._review = AnswerReview(AnswerChecker(profile=profile, ledger=self.ledger, max_items=task.limits.max_items))
+        self._review = AnswerReview(AnswerChecker(
+            profile=profile, ledger=self.ledger, max_items=task.limits.max_items, day=day,
+            window_days=window_days_for(task.search.time_range),
+        ))
         self._specs = [spec for spec in tools.tool_specs() if spec.name in task.tools]
         self.searches = 0
         self.extracts = 0
