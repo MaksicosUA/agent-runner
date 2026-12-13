@@ -16,12 +16,13 @@ from typing import Any
 
 from . import __version__
 from .config import RunnerConfig, load_config
-from .errors import ConfigError, ModelError, RunnerBusy, RunnerError, UnknownTask
+from .errors import ConfigError, InvalidRequest, ModelError, RunnerBusy, RunnerError, UnknownTask
 from .journal import RunJournal, runner_lock
 from .models import resolve_api_key
 from .orchestrator import Orchestrator, RunRequest, SystemClock, seekrelay_tools
 from .paths import RunnerPaths
 from .prompts import list_prompt_variants, read_prompt
+from .report import build_report, parse_day
 from .scheduler import DONE, slot_state, task_status
 from .server import create_token, serve
 from .settings import RunnerSettings, load_settings
@@ -53,6 +54,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = commands.add_parser("status", help="Show tasks, next slots and recent runs")
     status.add_argument("task", nargs="?", help="Limit to one task id")
+
+    report = commands.add_parser(
+        "report", help="Compare prompt variants over finished runs (dry runs only unless --write-runs)")
+    report.add_argument("--task", help="Limit to one task id")
+    report.add_argument("--since", metavar="YYYY-MM-DD", help="Count runs from this day on")
+    report.add_argument("--until", metavar="YYYY-MM-DD", help="Count runs up to this day")
+    report.add_argument("--write-runs", action="store_true", help="Count write runs as well as dry runs")
 
     serve = commands.add_parser("serve", help="Serve the local HTTP API for n8n")
     serve.add_argument("--listen", default="127.0.0.1:8765", metavar="HOST:PORT")
@@ -170,6 +178,17 @@ def cmd_status(args: argparse.Namespace, paths: RunnerPaths) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    """The report reads journals only: no configuration is loaded, so a broken task file does not matter."""
+    since = parse_day(args.since, "since") if args.since is not None else None
+    until = parse_day(args.until, "until") if args.until is not None else None
+    if since is not None and until is not None and since > until:
+        raise InvalidRequest("since must not be after until")
+    _print(build_report(RunJournal(paths.runs_dir).records(), now=SystemClock().now(), task=args.task,
+                        since=since, until=until, write_runs=args.write_runs))
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace, paths: RunnerPaths) -> int:
     def factory(config: RunnerConfig) -> Orchestrator:
         return make_orchestrator(paths, config, args.vault_root)
@@ -188,6 +207,7 @@ HANDLERS: dict[str, Handler] = {
     "run": cmd_run,
     "tick": cmd_tick,
     "status": cmd_status,
+    "report": cmd_report,
     "serve": cmd_serve,
     "token": cmd_token,
 }

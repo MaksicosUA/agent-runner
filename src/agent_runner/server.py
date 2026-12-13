@@ -15,7 +15,7 @@ import asyncio
 from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -43,6 +43,7 @@ from .journal import RUN_ID, RunJournal, runner_lock
 from .orchestrator import Orchestrator, RunRequest, RunState, SystemClock
 from .paths import RunnerPaths
 from .prompts import is_variant_name, list_prompt_variants
+from .report import build_report, parse_day
 from .scheduler import DONE, SCHEDULED, slot_state, task_status
 
 MAX_BODY_BYTES = 4096
@@ -265,6 +266,11 @@ class RunService:
     def runs(self, *, task: str | None, limit: int) -> dict[str, Any]:
         return {"runs": [_public(record) for record in self.journal.records(task)[:limit]]}
 
+    def report(self, *, task: str | None, since: date | None, until: date | None,
+               write_runs: bool) -> dict[str, Any]:
+        return build_report(self.journal.records(), now=self._clock.now(), task=task, since=since,
+                            until=until, write_runs=write_runs)
+
     def cancel(self, run_id: str) -> dict[str, Any]:
         with self._cond:
             job = self._jobs.get(run_id)
@@ -473,6 +479,13 @@ class _Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "invalid_request", "task must be a task id")
             limit = _int(query.get("limit"), "limit", 1, 50, default=20)
             return 200, self.service.runs(task=task, limit=limit)
+        if path == "/report":
+            _allow(method, "GET")
+            _only(query, {"task", "since", "until", "write_runs"})
+            try:
+                return 200, self.service.report(**_report_query(query))
+            except InvalidRequest as error:
+                raise ApiError(400, "invalid_request", error.message) from None
         parts = path.split("/")
         if len(parts) == 3 and parts[1] == "runs":
             _allow(method, "GET")
@@ -618,6 +631,26 @@ def _run_fields(body: Any) -> dict[str, Any]:
         raise ApiError(400, "invalid_request", "if_older_than_h must be an integer from 1 to 168")
     return {"task": task, "dry_run": dry_run, "model": model, "reason": reason, "if_older_than_h": hours,
             "prompt": prompt}
+
+
+def _report_query(query: Mapping[str, str]) -> dict[str, Any]:
+    """The validated query of GET /report."""
+    task = query.get("task")
+    if task is not None and not TASK_ID.match(task):
+        raise ApiError(400, "invalid_request", "task must be a task id")
+    since = parse_day(query["since"], "since") if "since" in query else None
+    until = parse_day(query["until"], "until") if "until" in query else None
+    if since is not None and until is not None and since > until:
+        raise InvalidRequest("since must not be after until")
+    return {"task": task, "since": since, "until": until, "write_runs": _flag(query.get("write_runs"))}
+
+
+def _flag(text: str | None) -> bool:
+    if text is None:
+        return False
+    if text not in ("true", "false"):
+        raise ApiError(400, "invalid_request", "write_runs must be true or false")
+    return text == "true"
 
 
 def _query(text: str) -> dict[str, str]:

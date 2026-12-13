@@ -59,9 +59,9 @@ class PackageTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def test_help_lists_every_command(self):
         text = build_parser().format_help()
-        for command in ("validate", "run", "tick", "status", "serve", "token"):
+        for command in ("validate", "run", "tick", "status", "report", "serve", "token"):
             self.assertIn(command, text)
-        self.assertEqual(set(HANDLERS), {"validate", "run", "tick", "status", "serve", "token"})
+        self.assertEqual(set(HANDLERS), {"validate", "run", "tick", "status", "report", "serve", "token"})
 
     def test_version_flag(self):
         out = io.StringIO()
