@@ -49,6 +49,7 @@ from .journal import RunJournal
 from .models import make_model_client
 from .paths import RunnerPaths
 from .profile import load_profile, resolve_skill_links
+from .progress import RunProgress
 from .prompts import list_prompt_variants, read_prompt
 from .render import NameRegistry, RunContext, RunStats, render_digest, render_note
 from .search_mcp import SeekRelayTools
@@ -172,6 +173,7 @@ class Orchestrator:
         state.status = RunStatus.RUNNING
         self.journal.write(state.record())
         state.started_mono = self.clock.monotonic()
+        state.progress = RunProgress(self.clock, on_change=lambda: self._live(state))
         started = state.started_mono
         try:
             await self._pipeline(state, state.task, state.model_profile, state.created_at.date())
@@ -193,13 +195,28 @@ class Orchestrator:
         return state.record()
 
     def _finish(self, state: "RunState", started: float) -> None:
+        if state.progress is not None:
+            # A step still open at the end never finished: name it with the run's own error code.
+            state.progress.close(state.error or "failed")
         state.duration_s = max(0, round(self.clock.monotonic() - started))
         state.finished_at = self.clock.now().astimezone(state.created_at.tzinfo)
         self.journal.write(state.record())
 
+    def _live(self, state: "RunState") -> None:
+        """Rewrite the journal after every step, so `GET /runs/{id}` shows the run while it runs. A failed
+        live update must never fail the run; the final write in `_finish` still raises."""
+        if state.loop is not None:
+            state.absorb(state.loop)
+        try:
+            self.journal.write(state.record())
+        except RunnerError:
+            pass
+
     # --- the pipeline -------------------------------------------------------------------------------
 
     async def _pipeline(self, state: "RunState", task: Task, model_profile: ModelProfile, day: date) -> None:
+        p = state.progress
+        p.begin("context")
         prompt = read_prompt(task, self.paths, state.request.prompt)
         state.prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         profile = load_profile(self.vault, task.context.profile)
@@ -219,10 +236,12 @@ class Orchestrator:
         messages = build_messages(
             task, prompt=prompt, profile=profile, history_titles=[note.title for note in history], day=day,
         )
+        p.end()
         max_output = model_profile.max_output_tokens or DEFAULT_MAX_OUTPUT_TOKENS
         async with self.model_factory(model_profile) as model, self.tools_factory(task) as tools:
             loop = AgentLoop(model=model, tools=tools, task=task, profile=profile, clock=self.clock,
-                             max_output_tokens=max_output, day=day)
+                             max_output_tokens=max_output, day=day, progress=p)
+            state.loop = loop
             try:
                 agent = await loop.run(messages)
             finally:
@@ -230,10 +249,12 @@ class Orchestrator:
         answer = agent.answer
         state.proposed = answer.proposed
 
+        p.begin("dedupe")
         result = dedupe_items(
             answer.items, kinds=task.dedupe.keys, seen=seen, vault_titles=[note.title for note in window],
             task_id=task.id, run_id=state.run_id, day=day,
         )
+        p.end(count=len(result.kept), rejected=len(result.rejected))
         rejected = (*answer.rejected, *result.rejected)
         state.rejected = list(rejected)
         state.accepted_count = len(result.kept)
@@ -245,9 +266,14 @@ class Orchestrator:
             day=day, profile=profile,
         )
         names = NameRegistry(PurePosixPath(path).stem for path in notes)
+        p.begin("write")
         stems = self._write_notes(state, task, ctx, names, result.kept)
+        p.end(count=len(stems))
+        p.begin("archive")
         archived = self._archive(state, task, day)
+        p.end(count=state.archived, blocked=state.archive_blocked)
         if task.output.digest.enabled:
+            p.begin("digest")
             digest = render_digest(
                 ctx, created=stems, rejected=rejected, archived=archived, run_notes=answer.run_notes,
                 names=names, unlinked_skills=unlinked,
@@ -261,6 +287,7 @@ class Orchestrator:
             else:
                 state.checkpoint()
                 state.digest_path = self.vault.create_note(digest, scopes=(task.output.digest.folder,)).path
+            p.end()
         state.status = RunStatus.PARTIAL if state.archive_blocked else RunStatus.SUCCEEDED
 
     def _task_notes(self, task: Task, created_from: date) -> list[VaultNote]:
@@ -364,6 +391,8 @@ class RunState:
     served_models: list[str] = field(default_factory=list)
     prompt_variant: str | None = None
     prompt_sha256: str | None = None
+    progress: RunProgress | None = None
+    loop: AgentLoop | None = None
     should_stop: Callable[[], bool] = lambda: False
 
     @property
@@ -383,6 +412,12 @@ class RunState:
         self.status = RunStatus.FAILED
         self.error = code
         self.error_message = message
+
+    def progress_field(self) -> dict[str, Any] | None:
+        """What the run is doing now, for a run that is running; None for every other status."""
+        if self.status != RunStatus.RUNNING or self.progress is None:
+            return None
+        return self.progress.current() or {"step": "idle", "now_s": self.progress.now_s()}
 
     def absorb(self, loop: AgentLoop) -> None:
         self.searches, self.extracts, self.turns = loop.searches, loop.extracts, loop.turns
@@ -412,6 +447,7 @@ class RunState:
             "started_at": _iso(self.started_at),
             "finished_at": _iso(self.finished_at),
             "summary": asdict(summary),
+            "progress": self.progress_field(),
             "notes": list(self.notes),
             "digest_path": self.digest_path,
             "error": self.error,
@@ -429,6 +465,8 @@ class RunState:
                 ],
                 "warnings": self.warnings,
                 "tool_errors": self.tool_errors,
+                "timeline": self.progress.timeline() if self.progress is not None else [],
+                "timeline_truncated": self.progress.truncated if self.progress is not None else False,
                 "unlinked_skills": self.unlinked_skills,
                 "drafts": [
                     {"path": draft.path, "type": draft.note_type, "title": draft.title,

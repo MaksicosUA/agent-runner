@@ -121,11 +121,14 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
     "items_proposed": 7, "items_accepted": 5, "items_rejected": 2,
     "notes_created": 0, "notes_archived": 0, "archive_blocked": 0
   },
+  "progress": null,
   "notes": [],
   "digest_path": null,
   "error": null
 }
 ```
+
+`progress` — що запуск робить зараз (A4-11). Для запуску зі статусом `running` це поточний крок, наприклад `{"step": "search", "start_s": 63.2, "turn": 2, "now_s": 65.0}`: назва кроку (`context`, `model`, `search`, `extract`, `tool`, `review`, `dedupe`, `write`, `archive`, `digest`), його початок і поточний час у секундах від старту запуску, лічильники кроку. Між кроками — `{"step": "idle", "now_s": …}`. Для інших статусів і для журналів до A4-11 — `null` або поля немає. Поки запуск триває, `summary` теж оновлюється після кожного кроку: ходи, пошуки, читання сторінок, токени.
 
 `prompt` — який промпт отримала модель: `variant` — назва варіанта або `null` для основного промпту, `sha256` — SHA-256 тексту промпту в UTF-8. До читання промпту (запуск у черзі чи збій раніше) `sha256` дорівнює `null`. Поле є в кожному записі, також у `GET /runs`: за ним групуються запуски для порівняння версій промпту.
 
@@ -146,6 +149,7 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
 - `accepted` і `rejected` — прийняті й відхилені пункти, відхилені з причиною (`unknown_source`, `duplicate`, `schema`, `skill_not_in_profile`, `weak_source`, `stale`, `limit`);
 - `warnings`;
 - `server_error` — `type` і `message` з тіла відповіді сервера моделі, якщо запуск упав на помилці HTTP і сервер їх повернув; інакше `null`. Повідомлення очищене від керівних символів і обрізане до 300 знаків. Поле недовірене: сервер може повторити в ньому вивід моделі. У `error_message` тіло відповіді не потрапляє;
+- `timeline` — завершені кроки запуску (A4-11): `step`, `start_s`, `duration_s`, лічильники (`turn`, `tokens_in`, `tokens_out`, `tool_calls`, `waited_s`, `items`, `count`, `rejected`, `blocked`) і `error` для кроку з помилкою; лише числа й коди, без тексту. До 300 записів, `timeline_truncated` позначає обрізання;
 - `drafts` — готовий Markdown нотаток, лише для `dry_run`.
 
 Вебтекст у журналі позначено як недовірений. Текст профілю й секрети не включаються. Розмір відповіді обмежено 1 MiB. Довші поля обрізаються з позначкою `truncated`.

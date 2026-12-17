@@ -15,6 +15,9 @@ One run, step by step:
 3. A turn without tool calls is the answer. AnswerReview checks it; the first invalid answer gets one
    retry without tools, the second raises OutputInvalid.
 
+The loop reports its model turns, its tool calls and the answer review as steps to `progress` (progress.py):
+step names, times and counts only, never text.
+
 Hard limits fail the run with BudgetExceeded and nothing is written: turns, total tokens, and run time.
 Every model and tool call is bounded by the time left, because a provider may ask to wait without limit
 (the anthropic SDK obeys Retry-After). A model refusal raises ModelError `model_refused`; an answer turn cut off
@@ -35,6 +38,7 @@ from .domain import ChatMessage, SkillsProfile, Task, ToolCall, ToolName, ToolSp
 from .errors import BudgetExceeded, ModelError, SearchUnavailable, ToolCallError
 from .interfaces import Clock, ModelClient, SearchTools
 from .ledger import UrlLedger
+from .progress import RunProgress
 from .schemas import AGENT_OUTPUT_SCHEMA, load_schema
 
 CLOSING_NOTE = (
@@ -101,6 +105,7 @@ class AgentLoop:
         max_output_tokens: int,
         day: date | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        progress: RunProgress | None = None,
     ) -> None:
         self._model = model
         self._tools = tools
@@ -108,6 +113,8 @@ class AgentLoop:
         self._limits = task.limits
         self._clock = clock
         self._sleep = sleep
+        self.progress = progress or RunProgress(clock)
+        self._waited = 0.0
         self._max_output_tokens = max_output_tokens
         self._schema = load_schema(AGENT_OUTPUT_SCHEMA)
         self.ledger = UrlLedger()
@@ -139,9 +146,12 @@ class AgentLoop:
                 closing = True
                 history.append(ChatMessage(role="user", content=CLOSING_NOTE))
 
+            self.progress.begin("model", turn=self.turns + 1)
             turn = await deadline.bound(self._model.complete(
                 history, tools=offer, output_schema=self._schema, max_output_tokens=self._max_output_tokens,
             ))
+            self.progress.end(tokens_in=turn.tokens_in, tokens_out=turn.tokens_out,
+                              tool_calls=len(turn.tool_calls))
             self.turns += 1
             self.tokens_in += turn.tokens_in
             self.tokens_out += turn.tokens_out
@@ -166,20 +176,28 @@ class AgentLoop:
                 offered = {spec.name for spec in offer}
                 cut_off = turn.stop_reason == "max_tokens"
                 for call in turn.tool_calls:
+                    step = _tool_step(call.name)
+                    self._waited = 0.0
+                    self.progress.begin(step, turn=self.turns)
                     content, is_error = await self._answer(call, offered, cut_off, deadline)
+                    waited = {"waited_s": round(self._waited, 1)} if step == "search" and self._waited > 0 else {}
+                    self.progress.end(error=self.tool_errors[-1] if is_error else None, **waited)
                     history.append(ChatMessage(role="tool", content=content, tool_call_id=call.id, is_error=is_error))
                 continue
 
             if self.searches > 0 and self.searches_ok == 0:
                 raise SearchUnavailable("no web_search call succeeded in this run")
+            self.progress.begin("review", turn=self.turns)
             outcome = self._review.submit(turn.text or "")
             if isinstance(outcome, CheckedAnswer):
+                self.progress.end(items=len(outcome.items))
                 return AgentRun(
                     answer=outcome, ledger=self.ledger, searches=self.searches, extracts=self.extracts,
                     turns=self.turns, tokens_in=self.tokens_in, tokens_out=self.tokens_out,
                     queries=tuple(self.queries), tool_errors=tuple(self.tool_errors),
                     served_models=tuple(self.served_models), searches_ok=self.searches_ok,
                 )
+            self.progress.end(error="invalid_answer")
             history.append(ChatMessage(role="user", content=outcome.message))
             closing = True
 
@@ -210,7 +228,7 @@ class AgentLoop:
         if self.searches >= self._limits.max_searches:
             return self._error("budget_exhausted", "no web_search calls are left; answer now")
         bounded = search_arguments(arguments, self._task.search)
-        await self._pace(deadline)
+        self._waited = await self._pace(deadline)
         self._last_search = self._clock.monotonic()
         self.searches += 1
         self.queries.append(bounded["query"])
@@ -219,17 +237,19 @@ class AgentLoop:
         self.ledger.record_search(result)
         return result.llm_text or NO_RESULTS, False
 
-    async def _pace(self, deadline: _Deadline) -> None:
-        """Wait so that two `web_search` calls start at least `min_interval_seconds` apart."""
+    async def _pace(self, deadline: _Deadline) -> float:
+        """Wait so that two `web_search` calls start at least `min_interval_seconds` apart; returns the seconds
+        it slept, so that the step can report the wait."""
         interval = self._task.search.min_interval_seconds
         if interval <= 0 or self._last_search is None:
-            return
+            return 0.0
         wait = self._last_search + interval - self._clock.monotonic()
         if wait <= 0:
-            return
+            return 0.0
         if wait >= deadline.left():
             raise BudgetExceeded("the run exceeded its time limit")
         await deadline.bound(self._sleep(wait))
+        return wait
 
     async def _extract(self, arguments: Mapping[str, Any], deadline: _Deadline) -> tuple[str, bool]:
         if self.extracts >= self._limits.max_extracts:
@@ -243,3 +263,12 @@ class AgentLoop:
     def _error(self, code: str, message: str) -> tuple[str, bool]:
         self.tool_errors.append(code)
         return f"{code}: {message}", True
+
+
+def _tool_step(name: str) -> str:
+    """The timeline step of one tool call."""
+    if name == ToolName.WEB_SEARCH:
+        return "search"
+    if name == ToolName.WEB_EXTRACT:
+        return "extract"
+    return "tool"
