@@ -199,6 +199,7 @@ def load_task(path: Path) -> Task:
             max_results=search_data.get("max_results"),
             include_domains=tuple(search_data.get("include_domains", [])),
             exclude_domains=tuple(search_data.get("exclude_domains", [])),
+            min_interval_seconds=search_data.get("min_interval_seconds", 0),
         ),
         limits=limits,
         output=output,

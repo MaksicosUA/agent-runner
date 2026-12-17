@@ -5,7 +5,7 @@ import unittest
 
 from agent_runner.agent_loop import CLOSING_NOTE, AgentLoop
 from agent_runner.domain import ChatMessage, RejectReason, ToolCall
-from agent_runner.errors import BudgetExceeded, ModelError, OutputInvalid, ToolCallError
+from agent_runner.errors import BudgetExceeded, ModelError, OutputInvalid, SearchUnavailable, ToolCallError
 from tests.fakes import (
     PROFILE, SEARCH_SPEC, FakeModel, FakeSearchTools, HangingModel, ManualClock, answer_json, calls,
     example_task, search_call, text,
@@ -117,7 +117,10 @@ class ToolErrorTests(unittest.IsolatedAsyncioTestCase):
             text(answer_json("https://example.org/1-1")),
         )
         tools = FakeSearchTools(errors=[ToolCallError("retry after 5 s", code="rate_limited")])
-        run = await loop(model, tools).run(START)
+        agent = loop(model, tools)
+        # The only search that reached the server failed, so the run fails at the answer (A4-9).
+        with self.assertRaises(SearchUnavailable):
+            await agent.run(START)
         messages = model.calls[1].messages[-4:]
         self.assertEqual([m.tool_call_id for m in messages], ["a", "b", "c", "d"])
         self.assertTrue(all(m.is_error for m in messages))
@@ -127,10 +130,10 @@ class ToolErrorTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("rm -rf", messages[1].content)
         # The empty query never reached the server; the rate-limited one did and counts.
-        self.assertEqual(run.searches, 1)
+        self.assertEqual(agent.searches, 1)
+        self.assertEqual(agent.searches_ok, 0)
         self.assertEqual(len(tools.searches), 1)
-        self.assertEqual(run.tool_errors, ("invalid_arguments", "unknown_tool", "invalid_arguments", "rate_limited"))
-        self.assertEqual(run.answer.items, ())  # the only search failed, so the source is unknown
+        self.assertEqual(agent.tool_errors, ["invalid_arguments", "unknown_tool", "invalid_arguments", "rate_limited"])
 
     async def test_cut_off_calls_are_not_run(self):
         model = FakeModel(calls(search_call(), stop="max_tokens"), text(answer_json("https://example.org/x")))

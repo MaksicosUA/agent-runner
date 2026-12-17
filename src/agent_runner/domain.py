@@ -60,6 +60,7 @@ class SearchBounds:
     max_results: int | None = None
     include_domains: tuple[str, ...] = ()
     exclude_domains: tuple[str, ...] = ()
+    min_interval_seconds: int = 0
 
 
 @dataclass(frozen=True, slots=True)

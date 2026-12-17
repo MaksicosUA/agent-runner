@@ -15,6 +15,7 @@ search:
   time_range: week
   topic: general
   max_results: 15
+  # min_interval_seconds: 5   # pause between web_search calls, 0-60 s
 limits:
   min_items: 0
   max_items: 10

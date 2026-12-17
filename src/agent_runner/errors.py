@@ -100,6 +100,12 @@ class SearchServerError(RunnerError):
     code = "search_server_failed"
 
 
+class SearchUnavailable(RunnerError):
+    """Every web_search call of the run failed; the codes are in detail.tool_errors."""
+
+    code = "search_unavailable"
+
+
 class ModelError(RunnerError):
     """The model server failed or returned an unusable response."""
 

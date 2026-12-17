@@ -8,6 +8,7 @@ One run, step by step:
    the answer schema as `response_format`.
 2. Tool calls are answered one by one, each with a tool message, so every call id gets its result:
    - arguments are rebuilt to the task's bounds (bounds.py); `web_extract` accepts only ledger URLs;
+   - `web_search` calls are paced: two of them start at least `search.min_interval_seconds` apart;
    - a call over budget, to a tool not offered, with broken or cut-off arguments, or failing in
      seekrelay-mcp gets an error message `<code>: <text>` and the run goes on;
    - every URL a tool returned is recorded in the ledger, which later vouches for the answer's sources.
@@ -23,7 +24,7 @@ The assistant message of each turn carries `ModelTurn.replay` unchanged (Anthrop
 """
 
 import asyncio
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, TypeVar
@@ -31,7 +32,7 @@ from typing import Any, TypeVar
 from .answer import AnswerChecker, AnswerReview, CheckedAnswer, window_days_for
 from .bounds import ArgumentError, extract_arguments, search_arguments
 from .domain import ChatMessage, SkillsProfile, Task, ToolCall, ToolName, ToolSpec
-from .errors import BudgetExceeded, ModelError, ToolCallError
+from .errors import BudgetExceeded, ModelError, SearchUnavailable, ToolCallError
 from .interfaces import Clock, ModelClient, SearchTools
 from .ledger import UrlLedger
 from .schemas import AGENT_OUTPUT_SCHEMA, load_schema
@@ -58,6 +59,7 @@ class AgentRun:
     queries: tuple[str, ...]
     tool_errors: tuple[str, ...]
     served_models: tuple[str, ...]
+    searches_ok: int
 
 
 class _Deadline:
@@ -98,12 +100,14 @@ class AgentLoop:
         clock: Clock,
         max_output_tokens: int,
         day: date | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._model = model
         self._tools = tools
         self._task = task
         self._limits = task.limits
         self._clock = clock
+        self._sleep = sleep
         self._max_output_tokens = max_output_tokens
         self._schema = load_schema(AGENT_OUTPUT_SCHEMA)
         self.ledger = UrlLedger()
@@ -113,6 +117,8 @@ class AgentLoop:
         ))
         self._specs = [spec for spec in tools.tool_specs() if spec.name in task.tools]
         self.searches = 0
+        self.searches_ok = 0
+        self._last_search: float | None = None
         self.extracts = 0
         self.turns = 0
         self.tokens_in = 0
@@ -164,13 +170,15 @@ class AgentLoop:
                     history.append(ChatMessage(role="tool", content=content, tool_call_id=call.id, is_error=is_error))
                 continue
 
+            if self.searches > 0 and self.searches_ok == 0:
+                raise SearchUnavailable("no web_search call succeeded in this run")
             outcome = self._review.submit(turn.text or "")
             if isinstance(outcome, CheckedAnswer):
                 return AgentRun(
                     answer=outcome, ledger=self.ledger, searches=self.searches, extracts=self.extracts,
                     turns=self.turns, tokens_in=self.tokens_in, tokens_out=self.tokens_out,
                     queries=tuple(self.queries), tool_errors=tuple(self.tool_errors),
-                    served_models=tuple(self.served_models),
+                    served_models=tuple(self.served_models), searches_ok=self.searches_ok,
                 )
             history.append(ChatMessage(role="user", content=outcome.message))
             closing = True
@@ -202,11 +210,26 @@ class AgentLoop:
         if self.searches >= self._limits.max_searches:
             return self._error("budget_exhausted", "no web_search calls are left; answer now")
         bounded = search_arguments(arguments, self._task.search)
+        await self._pace(deadline)
+        self._last_search = self._clock.monotonic()
         self.searches += 1
         self.queries.append(bounded["query"])
         result = await deadline.bound(self._tools.web_search(bounded))
+        self.searches_ok += 1
         self.ledger.record_search(result)
         return result.llm_text or NO_RESULTS, False
+
+    async def _pace(self, deadline: _Deadline) -> None:
+        """Wait so that two `web_search` calls start at least `min_interval_seconds` apart."""
+        interval = self._task.search.min_interval_seconds
+        if interval <= 0 or self._last_search is None:
+            return
+        wait = self._last_search + interval - self._clock.monotonic()
+        if wait <= 0:
+            return
+        if wait >= deadline.left():
+            raise BudgetExceeded("the run exceeded its time limit")
+        await deadline.bound(self._sleep(wait))
 
     async def _extract(self, arguments: Mapping[str, Any], deadline: _Deadline) -> tuple[str, bool]:
         if self.extracts >= self._limits.max_extracts:
