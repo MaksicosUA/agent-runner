@@ -6,14 +6,15 @@ server and CLI `run`/`tick` never overlap; a queued run waits while a CLI run ho
 
 Request guards, in this order: `Host` must name the listen address (DNS rebinding, 421), any `Origin` is
 refused (browsers, 403), every route except `GET /health` needs `Authorization: Bearer <token>` compared in
-constant time (401). Bodies are at most 4 KiB of JSON; unknown fields are refused. Error messages are fixed
-texts that never repeat request data. Configuration is read again for every request, so edits to task files
-apply without a restart.
+constant time (401). Bodies are at most 4 KiB of JSON (256 KiB for `PUT /tasks/{task}/prompts/{variant}`);
+unknown fields are refused. Error messages are fixed texts that never repeat request data. Configuration is
+read again for every request, so edits to task files and prompts apply without a restart.
 """
 
 import asyncio
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import hmac
@@ -37,16 +38,20 @@ from . import __version__
 from .config import RunnerConfig, load_config
 from .domain import RunReason, RunStatus, Task
 from .errors import (
-    ConfigError, InvalidRequest, RunnerBusy, RunnerError, TaskDisabled, UnknownModel, UnknownPrompt, UnknownTask,
+    ConfigError, InvalidRequest, PromptConflict, PromptInvalid, RunnerBusy, RunnerError,
+    TaskDisabled, UnknownModel, UnknownPrompt, UnknownTask,
 )
 from .journal import RUN_ID, RunJournal, runner_lock
 from .orchestrator import Orchestrator, RunRequest, RunState, SystemClock
 from .paths import RunnerPaths
-from .prompts import is_variant_name, list_prompt_variants
+from .prompts import (
+    RESERVED_NAMES, PromptFile, is_variant_name, list_prompt_variants, prompt_file, prompt_files, write_variant,
+)
 from .report import build_report, parse_day
 from .scheduler import DONE, SCHEDULED, slot_state, task_status
 
 MAX_BODY_BYTES = 4096
+MAX_PROMPT_BODY_BYTES = 256 * 1024  # 32 KiB of text can grow up to 6 times as JSON escapes
 MAX_RESPONSE_BYTES = 1024 * 1024
 MAX_TOKEN_FILE_BYTES = 1024
 MAX_WAIT_LIMIT = 600
@@ -287,6 +292,49 @@ class RunService:
                         pass  # the loop has just finished
         return self.get(run_id)
 
+    # prompts
+
+    def _task(self, task_id: str) -> Task:
+        """The task of a prompt route. A disabled task is allowed: editing a prompt is not a run."""
+        if not TASK_ID.match(task_id):
+            raise ApiError(400, "invalid_request", "task must be a task id")
+        task = self._config().tasks.get(task_id)
+        if task is None:
+            raise ApiError(404, "unknown_task", "no such task")
+        return task
+
+    def prompts(self, task_id: str) -> dict[str, Any]:
+        task = self._task(task_id)
+        with _prompt_errors():
+            files = prompt_files(task, self.paths)
+        return {"task": task_id, "prompts": [_prompt_entry(file) for file in files]}
+
+    def prompt(self, task_id: str, name: str) -> dict[str, Any]:
+        task = self._task(task_id)
+        if name != "main" and not is_variant_name(name):
+            raise ApiError(400, "invalid_request", "invalid prompt name")
+        variant = None if name == "main" else name
+        with _prompt_errors():
+            file = prompt_file(task, self.paths, variant)
+        return {"task": task_id, "prompt": _prompt_entry(file)}
+
+    def save_prompt(self, task_id: str, name: str, body: Any) -> tuple[int, dict[str, Any]]:
+        task = self._task(task_id)
+        if name in RESERVED_NAMES:
+            raise ApiError(403, "prompt_read_only", "the main prompt cannot be changed through the API")
+        if not is_variant_name(name):
+            raise ApiError(400, "invalid_request", "invalid prompt name")
+        fields = _prompt_fields(body)
+        with _prompt_errors():
+            stored, created = write_variant(task, self.paths, name, fields["text"],
+                                            base_sha256=fields["base_sha256"], now=self._clock.now())
+        changed = created or fields["base_sha256"] != stored.sha256
+        if changed:
+            print(f"agent-runner serve: prompt variant saved: {task_id}/{name} {stored.sha256[:12]}",
+                  file=sys.stderr)
+        return (201 if created else 200,
+                {"task": task_id, "prompt": _prompt_entry(stored), "created": created, "changed": changed})
+
     # internals
 
     def _variants(self, task: Task) -> tuple[str, ...]:
@@ -487,6 +535,17 @@ class _Handler(BaseHTTPRequestHandler):
             except InvalidRequest as error:
                 raise ApiError(400, "invalid_request", error.message) from None
         parts = path.split("/")
+        if len(parts) == 4 and parts[1] == "tasks" and parts[3] == "prompts":
+            _allow(method, "GET")
+            _no_query(query)
+            return 200, self.service.prompts(parts[2])
+        if len(parts) == 5 and parts[1] == "tasks" and parts[3] == "prompts":
+            _no_query(query)
+            if method == "PUT":
+                return self.service.save_prompt(parts[2], parts[4],
+                                                self._body(allow_empty=False, limit=MAX_PROMPT_BODY_BYTES))
+            _allow(method, "GET")
+            return 200, self.service.prompt(parts[2], parts[4])
         if len(parts) == 3 and parts[1] == "runs":
             _allow(method, "GET")
             _only(query, {"wait", "detail"})
@@ -508,16 +567,16 @@ class _Handler(BaseHTTPRequestHandler):
         if scheme != "Bearer" or not hmac.compare_digest(given.strip().encode("utf-8", "replace"), self.token):
             raise ApiError(401, "unauthorized", "missing or wrong token")
 
-    def _body(self, *, allow_empty: bool) -> Any:
+    def _body(self, *, allow_empty: bool, limit: int = MAX_BODY_BYTES) -> Any:
         if self.headers.get("Transfer-Encoding"):
             raise ApiError(400, "invalid_request", "chunked bodies are not accepted")
         length_text = self.headers.get("Content-Length", "0").strip()
         if not length_text.isascii() or not length_text.isdigit():
             raise ApiError(400, "invalid_request", "invalid Content-Length")
         length = int(length_text)
-        if length > MAX_BODY_BYTES:
+        if length > limit:
             self.close_connection = True
-            raise ApiError(400, "invalid_request", "the body is larger than 4 KiB")
+            raise ApiError(400, "invalid_request", f"the body is larger than {limit // 1024} KiB")
         data = self.rfile.read(length) if length else b""
         if not data.strip():
             if allow_empty:
@@ -633,6 +692,45 @@ def _run_fields(body: Any) -> dict[str, Any]:
             "prompt": prompt}
 
 
+def _prompt_fields(body: Any) -> dict[str, Any]:
+    """The validated body of `PUT /tasks/{task}/prompts/{variant}`."""
+    if not isinstance(body, dict):
+        raise ApiError(400, "invalid_request", "the body must be a JSON object")
+    unknown = set(body) - {"text", "base_sha256"}
+    if unknown:
+        raise ApiError(400, "invalid_request", "the body has unknown fields")
+    if "text" not in body:
+        raise ApiError(400, "invalid_request", "text is required")
+    text = body["text"]
+    if not isinstance(text, str):
+        raise ApiError(422, "prompt_invalid", "text must be a string")
+    base = body.get("base_sha256")
+    if base is not None and not isinstance(base, str):
+        raise ApiError(400, "invalid_request", "base_sha256 must be a sha256 hex digest")
+    return {"text": text, "base_sha256": base}
+
+
+@contextmanager
+def _prompt_errors() -> Iterator[None]:
+    """The file layer's errors as fixed API errors: the response never repeats a path or a file name."""
+    try:
+        yield
+    except UnknownPrompt as error:
+        raise ApiError(404, error.code, "no such prompt variant") from None
+    except InvalidRequest as error:
+        raise ApiError(400, error.code, error.message) from None
+    except PromptInvalid as error:
+        raise ApiError(422, error.code, error.message) from None
+    except PromptConflict as error:
+        raise ApiError(409, error.code, "the variant on disk is not the one that was read",
+                       current_sha256=error.current_sha256) from None
+    except RunnerError as error:  # ConfigError and ConfinementError land here too
+        print(f"agent-runner serve: {error.code}: {error.message}", file=sys.stderr)
+        if error.code == "prompt_write_failed":
+            raise ApiError(500, error.code, "the variant could not be saved; see the server log") from None
+        raise ApiError(500, "prompt_unavailable", "the prompt cannot be read; see the server log") from None
+
+
 def _report_query(query: Mapping[str, str]) -> dict[str, Any]:
     """The validated query of GET /report."""
     task = query.get("task")
@@ -686,6 +784,16 @@ def _int(text: str | None, name: str, low: int, high: int, *, default: int) -> i
     if not text.isascii() or not text.isdigit() or not low <= int(text) <= high:
         raise ApiError(400, "invalid_request", f"{name} must be an integer from {low} to {high}")
     return int(text)
+
+
+def _prompt_entry(file: PromptFile) -> dict[str, Any]:
+    """A prompt of the listing; `text` only when the caller asked for the file itself."""
+    entry: dict[str, Any] = {"name": file.variant or "main", "variant": file.variant, "file": file.file,
+                             "sha256": file.sha256, "size": file.size,
+                             "modified_at": file.modified_at.isoformat(timespec="seconds")}
+    if file.text is not None:
+        entry["text"] = file.text
+    return entry
 
 
 def _public(record: Mapping[str, Any]) -> dict[str, Any]:
