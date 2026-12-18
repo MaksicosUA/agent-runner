@@ -56,6 +56,11 @@ class RunnerPaths:
     def dedupe_log(self) -> Path:
         return self.state_dir / "dedupe.jsonl"
 
+    @property
+    def prompt_history_dir(self) -> Path:
+        """Copies of prompt variants that were replaced. Not in the prompts dir: it would list them as variants."""
+        return self.state_dir / "prompt-history"
+
     @classmethod
     def resolve(
         cls,

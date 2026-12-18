@@ -65,6 +65,24 @@ class InvalidRequest(RunnerError):
     exit_code = 2
 
 
+class PromptInvalid(RunnerError):
+    """A prompt text the runner refuses to store: empty, too large, a NUL character, not a string."""
+
+    code = "prompt_invalid"
+    exit_code = 2
+
+
+class PromptConflict(RunnerError):
+    """The variant on disk is not the one the caller read: it changed, appeared or went away."""
+
+    code = "prompt_conflict"
+    exit_code = 2
+
+    def __init__(self, message: str, *, current_sha256: str | None) -> None:
+        super().__init__(message)
+        self.current_sha256 = current_sha256
+
+
 class ProfileError(RunnerError):
     """The skills profile is missing, malformed or failed the personal-data check."""
 
