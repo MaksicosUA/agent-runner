@@ -196,6 +196,7 @@ def load_task(path: Path) -> Task:
         context=ContextSpec(
             profile=data["context"].get("profile"),
             history_days=data["context"]["history_days"],
+            notes=tuple(data["context"].get("notes", [])),
         ),
         tools=frozenset(ToolName(t) for t in data.get("tools", [])),
         search=SearchBounds(

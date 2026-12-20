@@ -1,14 +1,16 @@
 """The skills profile note: loading, the personal-data check and skill note links.
 
-The profile is the only text about the user that reaches the model, so it is checked before every run.
-The check is a guard against obvious contact data (e-mail, phone, links, handles, account numbers), not a
-proof that the text is anonymous; the profile itself must be written without personal data.
+The profile and the task's context notes are the only text about the user that reaches the model, so both
+are checked before every run. The check is a guard against obvious contact data (e-mail, phone, links,
+handles, account numbers), not a proof that the text is anonymous; the notes themselves must be written
+without personal data.
 
-Errors name the kind of problem and the table row, never the text: profile content must not reach journals.
+Errors name the kind of problem and the table row, never the text: profile and context-note content must
+not reach journals.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 import re
 import unicodedata
@@ -18,6 +20,7 @@ from .errors import ProfileError, VaultError
 from .interfaces import VaultGateway
 
 MAX_PROFILE_CHARS = 64 * 1024
+MAX_CONTEXT_NOTE_CHARS = 16 * 1024
 MAX_SKILLS = 100
 MAX_SKILL_NAME = 60  # agent-output.schema.json $defs.skills maxLength
 SKILLS_HEADING = "навички"
@@ -28,6 +31,18 @@ TABLE_HEADER = ("навичка", "рівень", "нотатка")
 LINKABLE_STATES = frozenset({"registered", "draft", "legacy", "archived"})
 
 EMPTY_PROFILE = SkillsProfile(skills=(), goals="", search_constraints="")
+
+
+@dataclass(frozen=True, slots=True)
+class ContextNote:
+    """One extra note about the user, read-only and checked like the profile.
+
+    `name` is the note's file stem, the heading it gets in the model's context; `text` is its body.
+    """
+
+    name: str
+    text: str
+
 
 _PERSONAL_DATA = (
     ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
@@ -56,9 +71,36 @@ def load_profile(vault: VaultGateway, path: str | None) -> SkillsProfile:
     return parse_profile(body)
 
 
+def load_context_notes(vault: VaultGateway, paths: Sequence[str]) -> tuple[ContextNote, ...]:
+    """Read the task's extra notes about the user, in the order the task lists them.
+
+    They get the same personal-data check as the profile. No message names a path or repeats a note.
+    """
+    notes: list[ContextNote] = []
+    for path in paths:
+        try:
+            body = vault.read_note(path)
+        except VaultError as error:
+            raise ProfileError(f"cannot read a context note ({error.code})", code="profile_unavailable") from None
+        if len(body) > MAX_CONTEXT_NOTE_CHARS:
+            raise ProfileError("a context note is larger than 16 KiB", code="profile_invalid")
+        found = _personal_data_kinds(body)
+        if found:
+            raise ProfileError(
+                f"a context note contains personal data: {', '.join(found)}", code="profile_personal_data"
+            )
+        notes.append(ContextNote(name=PurePosixPath(path).stem, text=body.strip()))
+    return tuple(notes)
+
+
+def _personal_data_kinds(text: str) -> list[str]:
+    """The kinds of contact data found in the text; the values themselves are never returned."""
+    return [kind for kind, pattern in _PERSONAL_DATA if pattern.search(text)]
+
+
 def check_personal_data(text: str) -> None:
     """Raise ProfileError naming the kinds of contact data found; the values are never repeated."""
-    found = [kind for kind, pattern in _PERSONAL_DATA if pattern.search(text)]
+    found = _personal_data_kinds(text)
     if found:
         raise ProfileError(f"the skills profile contains personal data: {', '.join(found)}", code="profile_personal_data")
 

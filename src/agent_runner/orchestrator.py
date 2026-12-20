@@ -3,7 +3,8 @@
 Steps (docs/specification.md, «Потік одного запуску»):
 
 1. Context: the confined prompt, the skills profile (personal-data check, skill links resolved against the
-   Vault), the titles of the task's notes for `history_days` and `dedupe.window_days`, the dedupe log.
+   Vault), the task's extra context notes (the same personal-data check), the titles of the task's notes for
+   `history_days` and `dedupe.window_days`, the dedupe log.
 2. Agent: the model and seekrelay-mcp are opened for this run only; AgentLoop holds budgets and the ledger.
 3. Dedupe against the log, the Vault titles and the run itself.
 4. Write, unless dry run: each note through `knowledge-service create --scoped-writer`; the note's keys go to
@@ -52,7 +53,7 @@ from .interfaces import Clock, ModelClient, SearchTools, VaultGateway
 from .journal import RunJournal
 from .models import make_model_client
 from .paths import RunnerPaths
-from .profile import load_profile, resolve_skill_links
+from .profile import load_context_notes, load_profile, resolve_skill_links
 from .progress import RunProgress
 from .prompts import list_prompt_variants, read_prompt
 from .render import NameRegistry, RunContext, RunStats, render_digest, render_note
@@ -233,6 +234,7 @@ class Orchestrator:
         prompt = read_prompt(task, self.paths, state.request.prompt)
         state.prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         profile = load_profile(self.vault, task.context.profile)
+        context_notes = load_context_notes(self.vault, task.context.notes)
         notes = self.vault.list_notes()
         profile, unlinked = resolve_skill_links(profile, notes, self.vault.obsidian_prefix)
         state.unlinked_skills = len(unlinked)
@@ -259,7 +261,7 @@ class Orchestrator:
             state.warn(f"the dedupe log has {self.dedupe_log.skipped} unreadable lines; they were skipped")
 
         messages = build_messages(
-            task, prompt=prompt, profile=profile, history_titles=history_titles, day=day,
+            task, prompt=prompt, profile=profile, history_titles=history_titles, day=day, notes=context_notes,
         )
         p.end()
         max_output = model_profile.max_output_tokens or DEFAULT_MAX_OUTPUT_TOKENS
