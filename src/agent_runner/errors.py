@@ -188,6 +188,18 @@ class VaultError(RunnerError):
     code = "vault_error"
 
 
+class WorkRouteError(RunnerError):
+    """The Work Route database is missing, has no `positions` table, or a read or write failed."""
+
+    code = "workroute_unavailable"
+
+
+class WorkRouteInvalid(WorkRouteError):
+    """A card breaks the Work Route app's own rules; nothing was written."""
+
+    code = "workroute_invalid"
+
+
 class TaskDisabled(RunnerError):
     """A write run of a disabled task; disabled tasks accept only dry runs."""
 
