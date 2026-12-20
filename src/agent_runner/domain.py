@@ -88,6 +88,7 @@ class OutputSpec:
     tags: tuple[str, ...] = ()
     projects: tuple[str, ...] = ()
     digest: DigestSpec = DigestSpec(enabled=False)
+    sink: Literal["vault", "workroute"] = "vault"
 
 
 @dataclass(frozen=True, slots=True)

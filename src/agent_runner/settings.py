@@ -1,9 +1,12 @@
-"""runner.yaml: the Vault location and how to start knowledge-service and seekrelay-mcp.
+"""runner.yaml: the Vault location, how to start knowledge-service and seekrelay-mcp, and the Work Route
+database.
 
 Both programs are started without a shell and must be given by absolute path, so PATH cannot substitute
 another program. SeekRelay settings (SearXNG address, provider keys) come from an env file next to the
 configuration; that file must be a regular file owned by the current user with mode 600, and may only set
-the variables seekrelay-mcp is allowed to receive. Errors name the line and the variable, never a value.
+the variables seekrelay-mcp is allowed to receive. `workroute.db` names the Work Route database that tasks
+with the workroute sink write their cards to; only its absolute path is checked here, the run checks that
+the file exists. Errors name the line and the variable, never a value.
 """
 
 from dataclasses import dataclass, field
@@ -43,6 +46,7 @@ class RunnerSettings:
     obsidian_root: Path | None = None
     knowledge_service_timeout: int = DEFAULT_KS_TIMEOUT
     source: Path = field(default=Path("runner.yaml"))
+    workroute_db: Path | None = None
 
 
 def load_settings(paths: RunnerPaths) -> RunnerSettings:
@@ -69,6 +73,9 @@ def load_settings(paths: RunnerPaths) -> RunnerSettings:
     if vault_root is not None and obsidian_root is not None and not vault_root.is_relative_to(obsidian_root):
         raise ConfigError(f"{name}: vault.root must be inside vault.obsidian_root")
 
+    workroute = data.get("workroute") or {}
+    workroute_db = _optional_path(workroute.get("db"), f"{name}: workroute.db")
+
     return RunnerSettings(
         knowledge_service=command,
         search=SearchServerSettings(
@@ -80,6 +87,7 @@ def load_settings(paths: RunnerPaths) -> RunnerSettings:
         obsidian_root=obsidian_root,
         knowledge_service_timeout=ks.get("timeout_s", DEFAULT_KS_TIMEOUT),
         source=path,
+        workroute_db=workroute_db,
     )
 
 
@@ -138,4 +146,3 @@ def _absolute(path: Path, where: str) -> Path:
 
 def _optional_path(value: str | None, where: str) -> Path | None:
     return None if value is None else _absolute(Path(os.path.expanduser(value)), where)
-

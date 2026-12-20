@@ -33,6 +33,14 @@
         "args": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/argument"}},
         "env_file": {"$ref": "#/$defs/path"}
       }
+    },
+    "workroute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["db"],
+      "properties": {
+        "db": {"$ref": "#/$defs/path"}
+      }
     }
   },
   "$defs": {

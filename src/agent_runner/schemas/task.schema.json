@@ -75,6 +75,11 @@
           "description": "Vault-relative folder. Must contain the agent-feeds segment and lie outside 09_archive.",
           "pattern": "^(00_inbox|01_ideas|04_research|05_knowledge)/agent-feeds/[a-z0-9][a-z0-9-]*$"
         },
+        "sink": {
+          "enum": ["vault", "workroute"],
+          "default": "vault",
+          "description": "Where accepted items go: Vault notes, or cards in the Work Route database (runner.yaml workroute.db). With workroute nothing is written to the Vault; note_type, status and folder are still required but not used."
+        },
         "tags": {"$ref": "#/$defs/tags"},
         "projects": {
           "type": "array",

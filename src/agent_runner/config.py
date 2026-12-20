@@ -168,6 +168,13 @@ def load_task(path: Path) -> Task:
         else:
             digest = DigestSpec(enabled=digest_data["enabled"])
 
+    sink = output_data.get("sink", "vault")
+    if sink == "workroute":
+        if digest.enabled:
+            raise ConfigError(f"{path.name}: output.digest must be disabled for the workroute sink")
+        if retention_days is not None:
+            raise ConfigError(f"{path.name}: retention.days must be null for the workroute sink")
+
     output = OutputSpec(
         note_type=output_data["note_type"],
         status=output_data["status"],
@@ -175,6 +182,7 @@ def load_task(path: Path) -> Task:
         tags=tuple(output_data.get("tags", [])),
         projects=tuple(output_data.get("projects", [])),
         digest=digest,
+        sink=sink,
     )
 
     return Task(
