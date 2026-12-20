@@ -160,16 +160,19 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
     "searches": 6, "extracts": 2, "turns": 9,
     "tokens_in": 41230, "tokens_out": 3120, "duration_s": 285,
     "items_proposed": 7, "items_accepted": 5, "items_rejected": 2,
-    "notes_created": 0, "notes_archived": 0, "archive_blocked": 0
+    "notes_created": 0, "notes_archived": 0, "archive_blocked": 0, "cards_created": 0
   },
   "progress": null,
   "notes": [],
+  "positions": [],
   "digest_path": null,
   "error": null
 }
 ```
 
 `progress` — що запуск робить зараз (A4-11). Для запуску зі статусом `running` це поточний крок, наприклад `{"step": "search", "start_s": 63.2, "turn": 2, "now_s": 65.0}`: назва кроку (`context`, `model`, `search`, `extract`, `tool`, `review`, `dedupe`, `write`, `archive`, `digest`), його початок і поточний час у секундах від старту запуску, лічильники кроку. Між кроками — `{"step": "idle", "now_s": …}`. Для інших статусів і для журналів до A4-11 — `null` або поля немає. Поки запуск триває, `summary` теж оновлюється після кожного кроку: ходи, пошуки, читання сторінок, токени.
+
+`positions` і `summary.cards_created` (A5-2b, 20 грудня 2026) — картки, додані в базу Work Route завданням з `output.sink: workroute`: `[{"id": "af-…", "title": "Junior Python Developer", "company": "Acme"}]`. Посада й компанія — вебтекст, тож перед показом їх треба екранувати. Для завдань з `output.sink: vault` список порожній, а лічильник дорівнює 0; у журналах до A5-2b поля немає. Такі завдання нічого не пишуть у Vault: `notes` порожній, `digest_path` дорівнює `null`.
 
 `prompt` — який промпт отримала модель: `variant` — назва варіанта або `null` для основного промпту, `sha256` — SHA-256 тексту промпту в UTF-8. До читання промпту (запуск у черзі чи збій раніше) `sha256` дорівнює `null`. Поле є в кожному записі, також у `GET /runs`: за ним групуються запуски для порівняння версій промпту.
 
@@ -191,7 +194,8 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
 - `warnings`;
 - `server_error` — `type` і `message` з тіла відповіді сервера моделі, якщо запуск упав на помилці HTTP і сервер їх повернув; інакше `null`. Повідомлення очищене від керівних символів і обрізане до 300 знаків. Поле недовірене: сервер може повторити в ньому вивід моделі. У `error_message` тіло відповіді не потрапляє;
 - `timeline` — завершені кроки запуску (A4-11): `step`, `start_s`, `duration_s`, лічильники (`turn`, `tokens_in`, `tokens_out`, `tool_calls`, `waited_s`, `items`, `count`, `rejected`, `blocked`) і `error` для кроку з помилкою; лише числа й коди, без тексту. До 300 записів, `timeline_truncated` позначає обрізання;
-- `drafts` — готовий Markdown нотаток, лише для `dry_run`.
+- `drafts` — готовий Markdown нотаток, лише для `dry_run`;
+- `cards` — чернетки карток Work Route (усі поля картки), лише для `dry_run` завдань з `output.sink: workroute`. Відхилення через наявну в базі картку має причину `duplicate` і пояснення `already in Work Route`.
 
 Вебтекст у журналі позначено як недовірений. Текст профілю й секрети не включаються. Розмір відповіді обмежено 1 MiB. Довші поля обрізаються з позначкою `truncated`.
 
