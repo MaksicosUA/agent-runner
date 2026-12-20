@@ -25,7 +25,14 @@
       "required": ["profile", "history_days"],
       "properties": {
         "profile": {"type": ["string", "null"], "description": "Vault-relative path of the skills profile note.", "pattern": "^[^/].*\\.md$"},
-        "history_days": {"type": "integer", "minimum": 0, "maximum": 365}
+        "history_days": {"type": "integer", "minimum": 0, "maximum": 365},
+        "notes": {
+          "type": "array",
+          "description": "Up to 3 more Vault-relative notes about the user (for example experience and projects), read with the same personal-data check as the profile and given to the model as data.",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[^/].*\\.md$"}
+        }
       }
     },
     "tools": {

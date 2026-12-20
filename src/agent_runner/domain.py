@@ -107,6 +107,7 @@ class RetentionSpec:
 class ContextSpec:
     profile: str | None
     history_days: int
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
