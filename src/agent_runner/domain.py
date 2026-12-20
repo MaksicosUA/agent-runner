@@ -364,6 +364,7 @@ class RunSummary:
     notes_created: int = 0
     notes_archived: int = 0
     archive_blocked: int = 0
+    cards_created: int = 0
 
 
 @dataclass(frozen=True, slots=True)

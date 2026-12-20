@@ -87,7 +87,8 @@ def make_orchestrator(paths: RunnerPaths, config: RunnerConfig, vault_root: Path
         obsidian_root=settings.obsidian_root,
         timeout_s=settings.knowledge_service_timeout,
     )
-    return Orchestrator(paths=paths, config=config, vault=vault, tools_factory=seekrelay_tools(settings.search))
+    return Orchestrator(paths=paths, config=config, vault=vault, tools_factory=seekrelay_tools(settings.search),
+                        workroute_db=settings.workroute_db)
 
 
 def _vault_root(explicit: Path | None, settings: RunnerSettings) -> Path:

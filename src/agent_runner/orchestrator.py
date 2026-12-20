@@ -16,6 +16,10 @@ Steps (docs/specification.md, «Потік одного запуску»):
 A dry run does all of this except the writes: notes and digest are kept as drafts in the journal, archiving
 runs as `archive --dry-run`, and the dedupe log is not touched.
 
+With `output.sink: workroute` steps 1, 3 and 4 use the Work Route database instead of the Vault: the history
+is the titles of the cards already there, dedupe also checks those cards, and the write is `INSERT OR IGNORE`
+of the new cards. No note, digest or archive is written; the skills profile is still read from the Vault.
+
 The caller must hold the runner lock (journal.runner_lock) around `execute()` and `run_opened()`. The
 server splits a run in two: `open_run()` journals it as `queued` and returns its id at once, `run_opened()`
 runs it later; a cancel takes effect at the next step boundary.
@@ -27,7 +31,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone
 import hashlib
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import time
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -35,14 +39,14 @@ from zoneinfo import ZoneInfo
 from .agent_loop import AgentLoop
 from .config import RunnerConfig
 from .context import build_messages
-from .dedupe import DedupeEntry, DedupeLog, dedupe_items, item_keys, key_hash
+from .dedupe import DedupeEntry, DedupeLog, dedupe_items, item_keys, key_hash, normalize_text
 from .domain import (
-    AgentItem, ArchiveOutcome, ModelProfile, NoteDraft, RejectedItem, RunReason, RunStatus, RunSummary, Task,
-    VaultNote,
+    AgentItem, ArchiveOutcome, ModelProfile, NoteDraft, RejectedItem, RejectReason, RunReason, RunStatus,
+    RunSummary, Task, VaultNote,
 )
 from .errors import (
-    InvalidRequest, ModelError, RunCancelled, RunnerError, TaskDisabled, UnknownModel, UnknownPrompt, UnknownTask,
-    VaultError,
+    ConfigError, InvalidRequest, ModelError, RunCancelled, RunnerError, TaskDisabled, UnknownModel, UnknownPrompt,
+    UnknownTask, VaultError,
 )
 from .interfaces import Clock, ModelClient, SearchTools, VaultGateway
 from .journal import RunJournal
@@ -54,11 +58,15 @@ from .prompts import list_prompt_variants, read_prompt
 from .render import NameRegistry, RunContext, RunStats, render_digest, render_note
 from .search_mcp import SeekRelayTools
 from .settings import SearchServerSettings
+from .workroute import KnownCard, WorkRouteDb, card_from_item, card_id
 
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
 MAX_ARCHIVE_PER_RUN = 50
 MAX_JOURNAL_URLS = 500
+MAX_WORKROUTE_HISTORY = 150
 DIGEST_TYPE = "daily"
+NO_COMPANY = "не указано"
+ALREADY_IN_WORKROUTE = "already in Work Route"
 
 ModelFactory = Callable[[ModelProfile], AbstractAsyncContextManager[ModelClient]]
 ToolsFactory = Callable[[Task], AbstractAsyncContextManager[SearchTools]]
@@ -103,6 +111,7 @@ class Orchestrator:
         tools_factory: ToolsFactory,
         model_factory: ModelFactory = default_models,
         clock: Clock | None = None,
+        workroute_db: Path | None = None,
     ) -> None:
         self.paths = paths
         self.config = config
@@ -110,6 +119,7 @@ class Orchestrator:
         self.tools_factory = tools_factory
         self.model_factory = model_factory
         self.clock = clock or SystemClock()
+        self.workroute_db = workroute_db
         self.journal = RunJournal(paths.runs_dir)
         self.dedupe_log = DedupeLog(paths.dedupe_log)
 
@@ -124,6 +134,8 @@ class Orchestrator:
             raise UnknownModel("no such model profile in models.yaml")
         if not task.enabled and not request.dry_run:
             raise TaskDisabled("the task is disabled; only a dry run is allowed")
+        if task.output.sink == "workroute" and self.workroute_db is None:
+            raise ConfigError("the workroute sink needs workroute.db in runner.yaml")
         if request.prompt is not None:
             if not request.dry_run:
                 raise InvalidRequest("a prompt variant is only allowed for dry runs")
@@ -215,6 +227,7 @@ class Orchestrator:
     # --- the pipeline -------------------------------------------------------------------------------
 
     async def _pipeline(self, state: "RunState", task: Task, model_profile: ModelProfile, day: date) -> None:
+        workroute = task.output.sink == "workroute"
         p = state.progress
         p.begin("context")
         prompt = read_prompt(task, self.paths, state.request.prompt)
@@ -224,17 +237,29 @@ class Orchestrator:
         profile, unlinked = resolve_skill_links(profile, notes, self.vault.obsidian_prefix)
         state.unlinked_skills = len(unlinked)
 
-        history = self._task_notes(task, day - timedelta(days=task.context.history_days))
-        if task.dedupe.window_days == task.context.history_days:
-            window = history
+        cards: list[KnownCard] = []
+        if workroute:
+            db = WorkRouteDb(self.workroute_db)
+            cards = db.known_cards()
+            if db.skipped:
+                state.warn(f"the Work Route database has {db.skipped} unreadable cards; they were skipped")
+            history_titles = [_card_line(card) for card in cards[:MAX_WORKROUTE_HISTORY]]
+            window_titles: list[str] = []
         else:
-            window = self._task_notes(task, day - timedelta(days=task.dedupe.window_days))
+            history = self._task_notes(task, day - timedelta(days=task.context.history_days))
+            if task.dedupe.window_days == task.context.history_days:
+                window = history
+            else:
+                window = self._task_notes(task, day - timedelta(days=task.dedupe.window_days))
+            history_titles = [note.title for note in history]
+            window_titles = [note.title for note in window]
+
         seen = self.dedupe_log.load(task.id, since=day - timedelta(days=task.dedupe.window_days))
         if self.dedupe_log.skipped:
             state.warn(f"the dedupe log has {self.dedupe_log.skipped} unreadable lines; they were skipped")
 
         messages = build_messages(
-            task, prompt=prompt, profile=profile, history_titles=[note.title for note in history], day=day,
+            task, prompt=prompt, profile=profile, history_titles=history_titles, day=day,
         )
         p.end()
         max_output = model_profile.max_output_tokens or DEFAULT_MAX_OUTPUT_TOKENS
@@ -251,43 +276,56 @@ class Orchestrator:
 
         p.begin("dedupe")
         result = dedupe_items(
-            answer.items, kinds=task.dedupe.keys, seen=seen, vault_titles=[note.title for note in window],
+            answer.items, kinds=task.dedupe.keys, seen=seen, vault_titles=window_titles,
             task_id=task.id, run_id=state.run_id, day=day,
         )
-        p.end(count=len(result.kept), rejected=len(result.rejected))
-        rejected = (*answer.rejected, *result.rejected)
+        kept: Sequence[AgentItem] = result.kept
+        after_dedupe = result.rejected
+        if workroute:
+            kept, known = _known_items(kept, cards)
+            after_dedupe = (*result.rejected, *known)
+        p.end(count=len(kept), rejected=len(after_dedupe))
+        rejected = (*answer.rejected, *after_dedupe)
         state.rejected = list(rejected)
-        state.accepted_count = len(result.kept)
-        if len(result.kept) < task.limits.min_items:
+        state.accepted_count = len(kept)
+        if len(kept) < task.limits.min_items:
             state.warn("fewer accepted items than min_items")
 
         ctx = RunContext(
             task=task, run_id=state.run_id, model=", ".join(agent.served_models) or model_profile.model,
             day=day, profile=profile,
         )
-        names = NameRegistry(PurePosixPath(path).stem for path in notes)
         p.begin("write")
-        stems = self._write_notes(state, task, ctx, names, result.kept)
-        p.end(count=len(stems))
-        p.begin("archive")
-        archived = self._archive(state, task, day)
-        p.end(count=state.archived, blocked=state.archive_blocked)
-        if task.output.digest.enabled:
-            p.begin("digest")
-            digest = render_digest(
-                ctx, created=stems, rejected=rejected, archived=archived, run_notes=answer.run_notes,
-                names=names, unlinked_skills=unlinked,
-                stats=RunStats(
-                    turns=state.turns, searches=state.searches, tokens_in=state.tokens_in, tokens_out=state.tokens_out,
-                    duration_s=max(0, round(self.clock.monotonic() - state.started_mono)),
-                ),
-            )
-            if state.dry_run:
-                state.drafts.append(digest)
-            else:
-                state.checkpoint()
-                state.digest_path = self.vault.create_note(digest, scopes=(task.output.digest.folder,)).path
-            p.end()
+        stems: list[str] = []
+        names: NameRegistry | None = None
+        if workroute:
+            written = self._write_cards(state, task, ctx, kept)
+        else:
+            names = NameRegistry(PurePosixPath(path).stem for path in notes)
+            stems = self._write_notes(state, task, ctx, names, kept)
+            written = len(stems)
+        p.end(count=written)
+        if not workroute:
+            p.begin("archive")
+            archived = self._archive(state, task, day)
+            p.end(count=state.archived, blocked=state.archive_blocked)
+            if task.output.digest.enabled:
+                p.begin("digest")
+                digest = render_digest(
+                    ctx, created=stems, rejected=rejected, archived=archived, run_notes=answer.run_notes,
+                    names=names, unlinked_skills=unlinked,
+                    stats=RunStats(
+                        turns=state.turns, searches=state.searches, tokens_in=state.tokens_in,
+                        tokens_out=state.tokens_out,
+                        duration_s=max(0, round(self.clock.monotonic() - state.started_mono)),
+                    ),
+                )
+                if state.dry_run:
+                    state.drafts.append(digest)
+                else:
+                    state.checkpoint()
+                    state.digest_path = self.vault.create_note(digest, scopes=(task.output.digest.folder,)).path
+                p.end()
         state.status = RunStatus.PARTIAL if state.archive_blocked else RunStatus.SUCCEEDED
 
     def _task_notes(self, task: Task, created_from: date) -> list[VaultNote]:
@@ -313,6 +351,27 @@ class Orchestrator:
             state.accepted.append({"title": item.title, "note": created.path, "sources": [s.url for s in item.sources]})
             self.dedupe_log.append(_entries(item, task, state.run_id, ctx.day))
         return stems
+
+    def _write_cards(self, state: "RunState", task: Task, ctx: RunContext, items: Sequence[AgentItem]) -> int:
+        """Insert the new cards in one transaction. A card whose id appeared meanwhile is left untouched and
+        the item is reported as a duplicate."""
+        cards = [card_from_item(item, run_id=state.run_id, day=ctx.day) for item in items]
+        if state.dry_run:
+            state.card_drafts.extend(cards)
+            for item, card in zip(items, cards):
+                state.accepted.append(_card_accepted(item, card))
+            return len(cards)
+        state.checkpoint()
+        inserted = set(WorkRouteDb(self.workroute_db).insert_cards(cards))
+        for item, card in zip(items, cards):
+            if card["id"] in inserted:
+                state.positions.append({"id": card["id"], "title": card["title"], "company": card["company"]})
+                state.accepted.append(_card_accepted(item, card))
+                self.dedupe_log.append(_entries(item, task, state.run_id, ctx.day))
+            else:
+                state.rejected.append(RejectedItem(item.title, RejectReason.DUPLICATE, ALREADY_IN_WORKROUTE))
+                state.accepted_count -= 1
+        return len(state.positions)
 
     def _archive(self, state: "RunState", task: Task, day: date) -> list[ArchiveOutcome]:
         days = task.retention.days
@@ -381,9 +440,11 @@ class RunState:
     unlinked_skills: int = 0
     digest_path: str | None = None
     notes: list[str] = field(default_factory=list)
+    positions: list[dict[str, str]] = field(default_factory=list)
     accepted: list[dict[str, Any]] = field(default_factory=list)
     rejected: list[RejectedItem] = field(default_factory=list)
     drafts: list[NoteDraft] = field(default_factory=list)
+    card_drafts: list[dict[str, str]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     queries: list[str] = field(default_factory=list)
     urls_seen: list[str] = field(default_factory=list)
@@ -434,6 +495,7 @@ class RunState:
             items_proposed=self.proposed, items_accepted=self.accepted_count,
             items_rejected=len(self.rejected), notes_created=len(self.notes),
             notes_archived=self.archived, archive_blocked=self.archive_blocked,
+            cards_created=len(self.positions),
         )
         return {
             "run_id": self.run_id,
@@ -449,11 +511,13 @@ class RunState:
             "summary": asdict(summary),
             "progress": self.progress_field(),
             "notes": list(self.notes),
+            "positions": list(self.positions),
             "digest_path": self.digest_path,
             "error": self.error,
             "slot": _iso(self.request.slot),
             "detail": {
-                "untrusted": ["queries", "urls_seen", "accepted", "rejected", "drafts", "server_error"],
+                "untrusted": ["queries", "urls_seen", "accepted", "rejected", "drafts", "server_error",
+                              "positions", "cards"],
                 "error_message": self.error_message,
                 "server_error": self.server_error,
                 "served_models": self.served_models,
@@ -473,6 +537,7 @@ class RunState:
                      "metadata": dict(draft.metadata), "body": draft.body}
                     for draft in self.drafts
                 ],
+                "cards": list(self.card_drafts),
             },
         }
 
@@ -482,6 +547,44 @@ def _entries(item: AgentItem, task: Task, run_id: str, day: date) -> list[Dedupe
         DedupeEntry(task=task.id, day=day, kind=kind, key_hash=key_hash(key), run_id=run_id)
         for kind, key in item_keys(item, task.dedupe.keys)
     ]
+
+
+def _card_accepted(item: AgentItem, card: dict[str, str]) -> dict[str, Any]:
+    return {"title": item.title, "card": card["id"], "sources": [s.url for s in item.sources]}
+
+
+def _card_line(card: KnownCard) -> str:
+    """A card as one line of the "already found" list: the company is left out when there is none."""
+    if card.company and card.company != NO_COMPANY:
+        return f"{card.title} — {card.company}"
+    return card.title
+
+
+def _company_key(company: str, title: str) -> str:
+    return normalize_text(f"{company} {title}")
+
+
+def _known_items(
+    items: Sequence[AgentItem], cards: Sequence[KnownCard],
+) -> tuple[list[AgentItem], list[RejectedItem]]:
+    """Split the items into new ones and those already in the Work Route database.
+
+    A card is the same when its id equals `card_id(item)`, or when the company and the title match after
+    normalising. A title alone is not a duplicate: many vacancies share one.
+    """
+    ids = {card.id for card in cards if card.id}
+    # «не указано» is the app's placeholder, not a company: it must not make two vacancies the same.
+    companies = {_company_key(card.company, card.title) for card in cards if card.company not in ("", NO_COMPANY)}
+    kept: list[AgentItem] = []
+    known: list[RejectedItem] = []
+    for item in items:
+        company = str(item.facts.get("company", "")).strip()
+        same_company = company not in ("", NO_COMPANY) and _company_key(company, item.title) in companies
+        if card_id(item) in ids or same_company:
+            known.append(RejectedItem(item.title, RejectReason.DUPLICATE, ALREADY_IN_WORKROUTE))
+        else:
+            kept.append(item)
+    return kept, known
 
 
 def _within(path: str, folder: str) -> bool:
