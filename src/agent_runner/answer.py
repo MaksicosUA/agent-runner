@@ -13,7 +13,8 @@ Two levels:
    - when the run date and the search window are known, an item whose every source is dated before the
      window plus one grace day is rejected (`stale`);
    - every skill must be a profile skill (`skill_not_in_profile`); names are replaced by the profile's
-     spelling;
+     spelling. With `free_gaps` (sink `workroute`) `skills_gap` may also hold names outside the profile,
+     cleaned like titles and kept as plain text; `skills_match` stays strict;
    - skills are normalized: a skill with level основний or робочий is dropped from skills_gap, and a skill
      left in skills_gap is dropped from skills_match;
    - a `facts.license` value that is not a license name (Proprietary, Open-weight, free, …) is dropped and
@@ -70,6 +71,8 @@ RELEVANCE_LEN = 800
 FACT_LEN = 200
 SOURCE_TITLE_LEN = 200
 RUN_NOTES_LEN = 1000
+# agent-output.schema.json $defs.skills maxLength: a free gap name is cleaned to the same bound.
+FREE_GAP_LEN = 60
 UNTITLED = "—"
 
 _FENCE = re.compile(r"^```[a-zA-Z]*\s*\n(?P<body>.*)\n```$", re.DOTALL)
@@ -103,13 +106,14 @@ class RetryRequest:
 class AnswerChecker:
     def __init__(
         self, *, profile: SkillsProfile, ledger: UrlLedger, max_items: int,
-        day: date | None = None, window_days: int | None = None,
+        day: date | None = None, window_days: int | None = None, free_gaps: bool = False,
     ) -> None:
         self._profile = profile
         self._ledger = ledger
         self._max_items = max_items
         self._day = day
         self._window_days = window_days
+        self._free_gaps = free_gaps
         self._validator = Draft202012Validator(load_schema(AGENT_OUTPUT_SCHEMA))
 
     def problems(self, text: str) -> tuple[tuple[str, ...], Any]:
@@ -182,19 +186,27 @@ class AnswerChecker:
         skills: dict[str, tuple[str, ...]] = {}
         for field in ("skills_match", "skills_gap"):
             names: list[str] = []
+            free_seen: set[str] = set()
             for name in raw[field]:
                 skill = find_skill(self._profile, name)
                 if skill is None:
-                    return None, RejectReason.SKILL_NOT_IN_PROFILE, f"a {field} entry is not a profile skill"
+                    # A vacancy may ask for what the user does not have: with free gaps the name stays as text.
+                    if not (self._free_gaps and field == "skills_gap"):
+                        return None, RejectReason.SKILL_NOT_IN_PROFILE, f"a {field} entry is not a profile skill"
+                    free = clean_title(name, FREE_GAP_LEN)
+                    if free and free.casefold() not in free_seen:
+                        free_seen.add(free.casefold())
+                        names.append(free)
+                    continue
                 levels[skill.name] = skill.level
                 if skill.name not in names:
                     names.append(skill.name)
             skills[field] = tuple(names)
 
-        # Normalize: high-level skills are not gaps; gap skills are not matches
+        # Normalize: high-level skills are not gaps; gap skills are not matches. A free gap name has no level.
         normalized_gap = tuple(
             name for name in skills["skills_gap"]
-            if " ".join(levels[name].split()).casefold() not in NOT_GAP_LEVELS
+            if name not in levels or " ".join(levels[name].split()).casefold() not in NOT_GAP_LEVELS
         )
         normalized_match = tuple(
             name for name in skills["skills_match"]

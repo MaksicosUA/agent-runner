@@ -121,6 +121,7 @@ class AgentLoop:
         self._review = AnswerReview(AnswerChecker(
             profile=profile, ledger=self.ledger, max_items=task.limits.max_items, day=day,
             window_days=window_days_for(task.search.time_range),
+            free_gaps=task.output.sink == "workroute",
         ))
         self._specs = [spec for spec in tools.tool_specs() if spec.name in task.tools]
         self.searches = 0
