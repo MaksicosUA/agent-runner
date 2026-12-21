@@ -14,8 +14,8 @@
 - [Інтеграція з n8n](docs/n8n-integration.md) — проєкт схеми, реалізація в A3 і A5
 - [Контракт HTTP API раннера](docs/runner-api-contract.md) — `agent-runner serve` для n8n
 - [План профілів пошуку вакансій (A5c)](docs/search-profiles-plan.md) — регіони, формати, ротація за днями
-- Схеми: [завдання](src/agent_runner/schemas/task.schema.json), [відповідь агента](src/agent_runner/schemas/agent-output.schema.json), [налаштування раннера](src/agent_runner/schemas/runner.schema.json)
-- Приклади: [tech-radar](examples/tasks/tech-radar.yaml), [jobs](examples/tasks/jobs.yaml), [промпти](examples/prompts/), [синтетичний профіль](examples/profile.md)
+- Схеми: [завдання](src/agent_runner/schemas/task.schema.json), [відповідь агента](src/agent_runner/schemas/agent-output.schema.json), [налаштування раннера](src/agent_runner/schemas/runner.schema.json), [профіль користувача](src/agent_runner/schemas/profile.schema.json)
+- Приклади: [tech-radar](examples/tasks/tech-radar.yaml), [jobs](examples/tasks/jobs.yaml), [промпти](examples/prompts/), [синтетичний профіль](examples/profile.md), [профіль користувача `profile.json`](examples/profile.example.json)
 
 Робочі завдання, промпти, профілі моделей і `runner.yaml` зберігаються в `~/.config/pkams-agent-runner/`, стан і журнали — в `~/.local/state/pkams-agent-runner/`. У цьому каталозі лише код, схеми та синтетичні приклади.
 
