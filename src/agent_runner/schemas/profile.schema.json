@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:work-route:profile:1",
+  "title": "Work Route user profile",
+  "description": "The user profile shared by Work Route and agent-runner: ~/.local/share/com.max.workroute/profile.json. Work Route owns the file and writes it as a whole (temp file + rename); agent-runner only reads it and produces drafts of it from a CV. No contacts: never a name, e-mail, phone, postal address, profile link or handle. Skill levels, languages levels, formats and levels are keys; the app translates their labels. A new field means a new schema_version. Two byte-identical copies: agent-runner src/agent_runner/schemas/profile.schema.json and work-route docs/profile/profile.schema.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "updated_at",
+    "headline",
+    "target_roles",
+    "summary",
+    "skills",
+    "languages",
+    "location",
+    "formats",
+    "levels"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "updated_at": {
+      "$ref": "#/$defs/datetime"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["cv_pdf", "manual", "vault_seed"]
+        },
+        "file_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^/\\\\]+$"
+        },
+        "parsed_at": {
+          "$ref": "#/$defs/datetime"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "headline": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "\\S"
+    },
+    "target_roles": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "pattern": "\\S"
+      }
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 1500
+    },
+    "experience_years": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 60,
+      "multipleOf": 0.5
+    },
+    "skills": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/skill"
+      }
+    },
+    "languages": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "level"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "\\S"
+          },
+          "level": {
+            "enum": ["native", "C2", "C1", "B2", "B1", "A2", "A1"]
+          }
+        }
+      }
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["country"],
+      "properties": {
+        "country": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "\\S"
+        },
+        "country_code": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "city": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 60
+        }
+      }
+    },
+    "formats": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["remote", "hybrid", "office"]
+      }
+    },
+    "levels": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["intern", "junior", "middle", "senior", "lead"]
+      }
+    },
+    "salary_floor": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["amount", "currency", "period"],
+      "properties": {
+        "amount": {
+          "type": "number",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "period": {
+          "enum": ["hour", "month", "year"]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "datetime": {
+      "description": "RFC 3339 date-time with an offset, e.g. 2026-12-22T10:15:00+01:00.",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "skill_name": {
+      "description": "Same characters as a skill in the Vault profile table, not only spaces.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "allOf": [
+        {"pattern": "^[^\\[\\]{}<>|#\\\\`\\r\\n]+$"},
+        {"pattern": "\\S"}
+      ]
+    },
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "level"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/skill_name"
+        },
+        "level": {
+          "enum": ["основний", "робочий", "базовий"]
+        },
+        "aliases": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/skill_name"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,6 @@
-"""JSON schemas shipped with the package: task files, models.yaml, runner.yaml and the only answer the agent may return."""
+"""JSON schemas shipped with the package: task files, models.yaml, runner.yaml, the only answer the agent may return
+and the Work Route user profile (profile.json, owned by Work Route; a byte-identical copy lives in the work-route
+repository under docs/profile/)."""
 
 from importlib.resources import files
 import json
@@ -9,7 +11,8 @@ TASK_SCHEMA = "task.schema.json"
 AGENT_OUTPUT_SCHEMA = "agent-output.schema.json"
 MODELS_SCHEMA = "models.schema.json"
 RUNNER_SCHEMA = "runner.schema.json"
-_KNOWN = frozenset({TASK_SCHEMA, AGENT_OUTPUT_SCHEMA, MODELS_SCHEMA, RUNNER_SCHEMA})
+PROFILE_SCHEMA = "profile.schema.json"
+_KNOWN = frozenset({TASK_SCHEMA, AGENT_OUTPUT_SCHEMA, MODELS_SCHEMA, RUNNER_SCHEMA, PROFILE_SCHEMA})
 
 
 def load_schema(name: str) -> dict[str, Any]:
