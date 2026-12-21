@@ -13,6 +13,7 @@
 - [Контракт seekrelay-mcp](docs/seekrelay-mcp-contract.md) — інструменти, поля, помилки для етапу A1
 - [Інтеграція з n8n](docs/n8n-integration.md) — проєкт схеми, реалізація в A3 і A5
 - [Контракт HTTP API раннера](docs/runner-api-contract.md) — `agent-runner serve` для n8n
+- [План профілів пошуку вакансій (A5c)](docs/search-profiles-plan.md) — регіони, формати, ротація за днями
 - Схеми: [завдання](src/agent_runner/schemas/task.schema.json), [відповідь агента](src/agent_runner/schemas/agent-output.schema.json), [налаштування раннера](src/agent_runner/schemas/runner.schema.json)
 - Приклади: [tech-radar](examples/tasks/tech-radar.yaml), [jobs](examples/tasks/jobs.yaml), [промпти](examples/prompts/), [синтетичний профіль](examples/profile.md)
 
