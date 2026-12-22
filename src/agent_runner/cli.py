@@ -1,4 +1,4 @@
-"""Command line entry point: validate, run, tick, status, serve and token.
+"""Command line entry point: validate, run, idea, tick, status, report, serve and token.
 
 `run`, `tick` and `status` print JSON on stdout (the shapes of docs/runner-api-contract.md); errors go to
 stderr as `agent-runner: <code>: <message>`. Exit codes: 0 success, 1 a failed run or runtime error,
@@ -15,6 +15,7 @@ import sys
 from typing import Any
 
 from . import __version__
+from .capture import MAX_TEXT_CHARS, CaptureRequest
 from .config import RunnerConfig, load_config
 from .errors import ConfigError, InvalidRequest, ModelError, RunnerBusy, RunnerError, UnknownTask
 from .journal import RunJournal, runner_lock
@@ -49,6 +50,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--model", help="Model profile from models.yaml instead of the task's own")
     run.add_argument("--prompt", metavar="NAME", help="Prompt variant <stem>.NAME.md instead of the task's main prompt (dry runs only)")
     run.add_argument("--detail", action="store_true", help="Print the full journal: queries, URLs, items, drafts")
+
+    idea = commands.add_parser("idea", help="Turn a text file into idea notes with a capture task")
+    idea.add_argument("task", help="Capture task id")
+    idea.add_argument("--text-file", type=Path, required=True, help="UTF-8 file with the dictated or typed text")
+    idea.add_argument("--typed", action="store_true", help="The text was typed, not dictated")
+    idea.add_argument("--dry-run", action="store_true", help="Render the notes without writing to the Vault")
+    idea.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault (default vault.root in runner.yaml)")
+    idea.add_argument("--model", help="Model profile from models.yaml instead of the task's own")
+    idea.add_argument("--prompt", metavar="NAME", help="Prompt variant <stem>.NAME.md (dry runs only)")
+    idea.add_argument("--detail", action="store_true", help="Print the full journal with the drafts")
 
     tick = commands.add_parser("tick", help="Run every enabled task whose latest schedule slot is still pending")
     tick.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault (default vault.root in runner.yaml)")
@@ -146,6 +157,26 @@ def cmd_run(args: argparse.Namespace, paths: RunnerPaths) -> int:
     return _report(record)
 
 
+def cmd_idea(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    try:
+        with open(args.text_file, "rb") as handle:
+            data = handle.read(MAX_TEXT_CHARS * 4 + 1)
+        text = data.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise InvalidRequest("--text-file must be a readable UTF-8 file of at most "
+                             f"{MAX_TEXT_CHARS} characters") from None
+    orchestrator = make_orchestrator(paths, load_config(paths), args.vault_root)
+    request = CaptureRequest(
+        task=args.task, text=text, source="text" if args.typed else "voice", received_at=orchestrator.clock.now(),
+        dry_run=args.dry_run, model=args.model, prompt=args.prompt,
+    )
+    orchestrator.prepare(request)
+    with runner_lock(paths):
+        record = asyncio.run(orchestrator.execute(request))
+    _print(record if args.detail else _public(record))
+    return _report(record)
+
+
 def cmd_tick(args: argparse.Namespace, paths: RunnerPaths) -> int:
     config = load_config(paths)
     orchestrator = make_orchestrator(paths, config, args.vault_root)
@@ -212,6 +243,7 @@ def cmd_token(args: argparse.Namespace, paths: RunnerPaths) -> int:
 HANDLERS: dict[str, Handler] = {
     "validate": cmd_validate,
     "run": cmd_run,
+    "idea": cmd_idea,
     "tick": cmd_tick,
     "status": cmd_status,
     "report": cmd_report,

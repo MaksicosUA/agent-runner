@@ -42,7 +42,7 @@ python3.12 -m venv .venv
 
 Tasks, prompts, model profiles and `runner.yaml` live in `~/.config/pkams-agent-runner/`; state and journals in `~/.local/state/pkams-agent-runner/`. This repository holds only code, schemas and made-up examples: [tasks](examples/tasks/), [prompts](examples/prompts/), [skills profile](examples/profile.md), [user profile](examples/profile.example.json), [a `jobs` task on the Work Route profile](examples/workroute/).
 
-The commands are `validate`, `run`, `tick`, `status`, `report` (compares prompt variants), `serve` (the HTTP API for n8n) and `token create`.
+The commands are `validate`, `run`, `idea` (turns a dictated text into idea notes, see [voice ideas](docs/voice-ideas.md)), `tick`, `status`, `report` (compares prompt variants), `serve` (the HTTP API for n8n) and `token create`.
 
 ## Tests
 
@@ -50,7 +50,7 @@ The commands are `validate`, `run`, `tick`, `status`, `report` (compares prompt 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover
 ```
 
-There are 656 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
+There are 727 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
 
 ## Documentation
 

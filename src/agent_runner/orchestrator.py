@@ -22,6 +22,10 @@ is the titles of the cards already there, dedupe also checks those cards, and th
 of the new cards. No note, digest or archive is written. The profile comes from the Vault note or, with
 `context.profile_source: workroute`, from the app's own profile.json.
 
+A capture task (`kind: capture`) has a pipeline of its own, `_capture`: a message of the user becomes idea
+notes, without search, history, dedupe log, archive or digest (capture.py). Its journal names the message by id
+and length and never holds its text; only a dry run keeps drafts.
+
 The caller must hold the runner lock (journal.runner_lock) around `execute()` and `run_opened()`. The
 server splits a run in two: `open_run()` journals it as `queued` and returns its id at once, `run_opened()`
 runs it later; a cancel takes effect at the next step boundary.
@@ -39,17 +43,19 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .agent_loop import AgentLoop
+from .capture import CaptureOutcome, CaptureRequest, ask, bare_idea, build_capture_messages
 from .config import RunnerConfig
 from .context import build_messages
 from .dedupe import DedupeEntry, DedupeLog, dedupe_items, item_keys, key_hash, normalize_text
 from .domain import (
-    AgentItem, ArchiveOutcome, ModelProfile, NoteDraft, RejectedItem, RejectReason, RunReason, RunStatus,
+    AgentItem, ArchiveOutcome, CaptureTask, ModelProfile, NoteDraft, RejectedItem, RejectReason, RunReason, RunStatus,
     RunSummary, Task, VaultNote,
 )
 from .errors import (
     ConfigError, InvalidRequest, ModelError, RunCancelled, RunnerError, TaskDisabled, UnknownModel, UnknownPrompt,
     UnknownTask, VaultError,
 )
+from .idea_render import render_idea
 from .interfaces import Clock, ModelClient, SearchTools, VaultGateway
 from .journal import RunJournal
 from .models import make_model_client
@@ -128,9 +134,13 @@ class Orchestrator:
         self.journal = RunJournal(paths.runs_dir)
         self.dedupe_log = DedupeLog(paths.dedupe_log)
 
-    def prepare(self, request: RunRequest) -> tuple[Task, ModelProfile]:
+    def prepare(self, request: RunRequest | CaptureRequest) -> tuple[Task | CaptureTask, ModelProfile]:
         """Check the request before anything is journaled."""
-        task = self.config.tasks.get(request.task)
+        if isinstance(request, CaptureRequest):
+            request.check()
+            task = self.config.captures.get(request.task)
+        else:
+            task = self.config.tasks.get(request.task)
         if task is None:
             raise UnknownTask("no such task")
         model_name = request.model or task.model
@@ -139,9 +149,9 @@ class Orchestrator:
             raise UnknownModel("no such model profile in models.yaml")
         if not task.enabled and not request.dry_run:
             raise TaskDisabled("the task is disabled; only a dry run is allowed")
-        if task.output.sink == "workroute" and self.workroute_db is None:
+        if isinstance(task, Task) and task.output.sink == "workroute" and self.workroute_db is None:
             raise ConfigError("the workroute sink needs workroute.db in runner.yaml")
-        if task.context.profile_source == "workroute" and self.workroute_profile is None:
+        if isinstance(task, Task) and task.context.profile_source == "workroute" and self.workroute_profile is None:
             raise ConfigError("context.profile_source workroute needs workroute.profile in runner.yaml")
         if request.prompt is not None:
             if not request.dry_run:
@@ -159,13 +169,13 @@ class Orchestrator:
         self.journal.close_unfinished(now, keep=keep)
         self.journal.prune(now)
 
-    async def execute(self, request: RunRequest) -> dict[str, Any]:
-        """Check, journal and run one request at once (CLI `run` and `tick`)."""
+    async def execute(self, request: RunRequest | CaptureRequest) -> dict[str, Any]:
+        """Check, journal and run one request at once (CLI `run`, `tick` and `idea`)."""
         self.prepare(request)
         self.housekeeping()
         return await self.run_opened(self.open_run(request))
 
-    def open_run(self, request: RunRequest) -> "RunState":
+    def open_run(self, request: RunRequest | CaptureRequest) -> "RunState":
         """Check the request, reserve its run id and journal it as `queued` (the server answers with it)."""
         task, model_profile = self.prepare(request)
         local = self.clock.now().astimezone(ZoneInfo(task.timezone))
@@ -195,7 +205,10 @@ class Orchestrator:
         state.progress = RunProgress(self.clock, on_change=lambda: self._live(state))
         started = state.started_mono
         try:
-            await self._pipeline(state, state.task, state.model_profile, state.created_at.date())
+            if isinstance(state.task, CaptureTask):
+                await self._capture(state, state.task, state.request, state.model_profile)
+            else:
+                await self._pipeline(state, state.task, state.model_profile, state.created_at.date())
         except RunCancelled:
             state.status = RunStatus.CANCELLED
             state.error = "cancelled"
@@ -342,6 +355,72 @@ class Orchestrator:
                 p.end()
         state.status = RunStatus.PARTIAL if state.archive_blocked else RunStatus.SUCCEEDED
 
+    async def _capture(
+        self, state: "RunState", task: CaptureTask, request: CaptureRequest, model_profile: ModelProfile,
+    ) -> None:
+        p = state.progress
+        p.begin("context")
+        prompt = read_prompt(task, self.paths, request.prompt)
+        state.prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+        notes = self.vault.list_notes()
+        projects = tuple(project for project in task.projects if project.note in notes)
+        if len(projects) < len(task.projects):  # a link to a missing note would make the Vault refuse the idea
+            state.warn(f"{len(task.projects) - len(projects)} project notes are missing in the Vault; not offered")
+        local = request.received_at.astimezone(ZoneInfo(task.timezone))
+        messages = build_capture_messages(task, request, prompt=prompt, projects=projects, local=local)
+        p.end(count=len(projects))
+
+        outcome = CaptureOutcome()
+        try:
+            async with self.model_factory(model_profile) as model:
+                await ask(
+                    model, messages, task=task, request=request, projects=projects, clock=self.clock,
+                    max_output_tokens=model_profile.max_output_tokens or DEFAULT_MAX_OUTPUT_TOKENS,
+                    progress=p, outcome=outcome,
+                )
+        finally:
+            state.turns, state.tokens_in, state.tokens_out = outcome.turns, outcome.tokens_in, outcome.tokens_out
+            state.served_models = [outcome.served_model] if outcome.served_model else []
+        state.proposed = outcome.proposed
+        # A title is made of the user's words, so a write run journals only the reason.
+        state.rejected = [
+            item if state.dry_run else RejectedItem("", item.reason, item.detail) for item in outcome.rejected
+        ]
+        ideas = outcome.ideas
+        if outcome.problem is not None:
+            state.warn(f"the model gave no usable answer ({outcome.problem}); the note holds the text alone")
+            ideas = (bare_idea(request, local),)
+        state.accepted_count = len(outcome.ideas)
+
+        p.begin("write")
+        names = NameRegistry(PurePosixPath(path).stem for path in notes)
+        complete = True
+        for idea in ideas:
+            draft = render_idea(
+                idea, task, names, source_text=request.text, source=request.source, received_at=local,
+                run_id=state.run_id, model=outcome.served_model or model_profile.model,
+                obsidian_prefix=self.vault.obsidian_prefix,
+            )
+            if state.dry_run:
+                state.drafts.append(draft)
+                state.accepted.append({"title": idea.title, "note": draft.path, "sources": []})
+                continue
+            state.checkpoint()
+            try:
+                created = self.vault.create_note(draft, scopes=(task.folder,))
+            except VaultError as error:
+                if not state.notes:
+                    raise
+                # The first note already holds the whole text. Failing now would make the caller send it again.
+                state.warn(f"a further idea was not written: {error.code}")
+                complete = False
+                break
+            state.notes.append(created.path)
+            state.accepted.append({"title": idea.title, "note": created.path, "sources": []})
+            self._live(state)  # a crash from here on must leave a journal that names the note
+        p.end(count=len(state.notes) or len(state.drafts))
+        state.status = RunStatus.SUCCEEDED if complete and outcome.problem is None else RunStatus.PARTIAL
+
     def _task_notes(self, task: Task, created_from: date) -> list[VaultNote]:
         notes = self.vault.find_notes(tag=f"agent-task/{task.id}", created_from=created_from)
         # Digests carry the task tag too, but they are not findings.
@@ -430,8 +509,8 @@ class RunState:
     """A run in progress: the source of its journal record."""
 
     run_id: str
-    task: Task
-    request: RunRequest
+    task: Task | CaptureTask
+    request: RunRequest | CaptureRequest
     model_profile: ModelProfile
     created_at: datetime
     status: RunStatus = RunStatus.QUEUED
@@ -529,6 +608,7 @@ class RunState:
             "digest_path": self.digest_path,
             "error": self.error,
             "slot": _iso(self.request.slot),
+            **({"message": self.request.public()} if isinstance(self.request, CaptureRequest) else {}),
             "detail": {
                 "untrusted": ["queries", "urls_seen", "accepted", "rejected", "drafts", "server_error",
                               "positions", "cards"],

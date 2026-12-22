@@ -9,6 +9,9 @@ refused (browsers, 403), every route except `GET /health` needs `Authorization: 
 constant time (401). Bodies are at most 4 KiB of JSON (256 KiB for `PUT /tasks/{task}/prompts/{variant}`);
 unknown fields are refused. Error messages are fixed texts that never repeat request data. Configuration is
 read again for every request, so edits to task files and prompts apply without a restart.
+
+`POST /ideas` hands a message of the user to a capture task. It always joins the queue instead of answering
+`runner_busy`, and a message id that a run already took is answered with that run.
 """
 
 import asyncio
@@ -35,6 +38,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 from . import __version__
+from .capture import CaptureRequest, find_message_run
 from .config import RunnerConfig, load_config
 from .domain import RunReason, RunStatus, Task
 from .errors import (
@@ -60,6 +64,10 @@ STOP_TIMEOUT_SECONDS = 30.0
 TASK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{43,256}$")  # at least 32 random bytes in base64url
+IDEA_FIELDS = frozenset({"task", "id", "text", "source", "received_at", "dry_run"})
+MAX_IDEA_BODY_BYTES = 96 * 1024
+MAX_WAITING_IDEAS = 20
+MAX_IDEA_AGE = timedelta(days=60)  # well inside the 90 days a journal remembers a message id
 RUN_FIELDS = frozenset({"task", "dry_run", "model", "reason", "if_older_than_h", "prompt"})
 _PRIVATE_V4 = tuple(ipaddress.ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
@@ -239,6 +247,25 @@ class RunService:
             job = self._open(config, request)
         return 202, {"run_id": job.run_id, "status": RunStatus.QUEUED.value, "dry_run": request.dry_run}
 
+    def submit_idea(self, body: Any) -> tuple[int, dict[str, Any]]:
+        request = _idea_request(body, self._clock.now())
+        config = self._config()
+        task = config.captures.get(request.task)
+        if task is None:
+            raise ApiError(404, "unknown_task", "no such capture task")
+        if not task.enabled and not request.dry_run:
+            raise ApiError(403, "task_disabled", "the task is disabled; only a dry run is allowed")
+        with self._cond:
+            if not request.dry_run:
+                # Under the lock: the queued journal of a first request must be there before a repeat looks.
+                known = find_message_run(self.journal.records(task.id), request.message_id)
+                if known is not None:
+                    return 200, {"run_id": known["run_id"], "status": known["status"], "dry_run": False}
+            if sum(isinstance(job.state.request, CaptureRequest) for job in self._jobs.values()) >= MAX_WAITING_IDEAS:
+                raise ApiError(409, "runner_busy", "too many messages are waiting", run_id=None)
+            job = self._open(config, request)
+        return 202, {"run_id": job.run_id, "status": RunStatus.QUEUED.value, "dry_run": request.dry_run}
+
     def tick(self) -> dict[str, Any]:
         config = self._config()
         now = self._clock.now()
@@ -363,7 +390,7 @@ class RunService:
         except RunnerBusy:
             raise ApiError(409, "runner_busy", "a command line run is in progress", run_id=None) from None
 
-    def _open(self, config: RunnerConfig, request: RunRequest) -> _Job:
+    def _open(self, config: RunnerConfig, request: RunRequest | CaptureRequest) -> _Job:
         orchestrator = self._factory(config)
         try:
             state = orchestrator.open_run(request)
@@ -516,6 +543,10 @@ class _Handler(BaseHTTPRequestHandler):
             _no_query(query)
             self._body(allow_empty=True)
             return 202, self.service.tick()
+        if path == "/ideas":
+            _allow(method, "POST")
+            _no_query(query)
+            return self.service.submit_idea(self._body(allow_empty=False, limit=MAX_IDEA_BODY_BYTES))
         if path == "/runs":
             if method == "POST":
                 _no_query(query)
@@ -690,6 +721,35 @@ def _run_fields(body: Any) -> dict[str, Any]:
         raise ApiError(400, "invalid_request", "if_older_than_h must be an integer from 1 to 168")
     return {"task": task, "dry_run": dry_run, "model": model, "reason": reason, "if_older_than_h": hours,
             "prompt": prompt}
+
+
+def _idea_request(body: Any, now: datetime) -> CaptureRequest:
+    """The validated body of `POST /ideas`. Messages never repeat the text."""
+    if not isinstance(body, dict):
+        raise ApiError(400, "invalid_request", "the body must be a JSON object")
+    if set(body) - IDEA_FIELDS:
+        raise ApiError(400, "invalid_request", "the body has unknown fields")
+    if IDEA_FIELDS - {"dry_run"} - set(body):
+        raise ApiError(400, "invalid_request", "task, id, text, source and received_at are required")
+    if not isinstance(body["task"], str) or not TASK_ID.match(body["task"]):
+        raise ApiError(400, "invalid_request", "task must be a task id")
+    if not isinstance(body["id"], str):
+        raise ApiError(400, "invalid_request", "id must be a string")
+    if not isinstance(body["source"], str):
+        raise ApiError(400, "invalid_request", "source must be voice or text")
+    dry_run = body.get("dry_run", True)
+    if not isinstance(dry_run, bool):
+        raise ApiError(400, "invalid_request", "dry_run must be true or false")
+    received = _datetime(body["received_at"])
+    if received is None or not now - MAX_IDEA_AGE <= received <= now + timedelta(days=1):
+        raise ApiError(400, "invalid_request", "received_at must be a recent ISO 8601 time with a UTC offset")
+    request = CaptureRequest(task=body["task"], message_id=body["id"], text=body["text"], source=body["source"],
+                             received_at=received, dry_run=dry_run)
+    try:
+        request.check()
+    except InvalidRequest as error:
+        raise ApiError(400, error.code, error.message) from None
+    return request
 
 
 def _prompt_fields(body: Any) -> dict[str, Any]:
