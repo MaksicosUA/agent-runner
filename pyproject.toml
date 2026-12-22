@@ -8,6 +8,7 @@ version = "0.1.0.dev0"
 description = "Agent Feeds: scheduled agent tasks that write vetted notes into the PK & AMS Knowledge Vault"
 readme = "README.md"
 requires-python = ">=3.12"
+license = {text = "MIT"}
 # mcp is a hard dependency: the runner is an MCP host, and its tests must never be skipped for a missing extra.
 # httpx2 serves the openai-compatible adapter (A3-8); mcp 2.3.0 already depends on it.
 # The anthropic SDK serves the anthropic adapter (A3-8b); it is built on the same httpx2.
