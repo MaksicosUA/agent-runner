@@ -1,39 +1,70 @@
 # Agent Feeds · agent-runner
 
-Регулярні завдання агента за розкладом. Агент шукає в інтернеті через SeekRelay і зіставляє знахідки з профілем навичок. Перевірений результат записується в Knowledge Vault окремими нотатками для читання в Obsidian і подальшої індексації RAG.
+Scheduled tasks for an AI agent that runs on a local language model. The agent searches the web, compares what it finds with a skills profile and returns a structured answer. The runner checks that answer in code before anything is saved: as notes in an Obsidian vault, or as cards in the [Work Route](https://github.com/MaksicosUA/work-route) desktop app.
 
-Завдання з `output.sink: workroute` (зараз `jobs`, пошук вакансій під резюме) пишуть не у Vault, а картки в базу настільного застосунку «Рабочий маршрут» (Work Route): лише `INSERT OR IGNORE`, без зміни схеми й чужих записів. Застосунок має окремий репозиторій `work-route` (`DevShared/work-route/`, поруч із `PK & AMS`). Його README в розділі «Работает в связке» описує, як картки потрапляють у базу.
+Two tasks run on it today:
 
-**Стан:** етап A3 виконано 11 грудня 2026, [smoke-тест](docs/a3-smoke-report.md) з реальною моделлю й SearXNG пройдено. Готові каркас, конфігурація, промпти, розклад, адаптер Vault, рендер, перевірка відповіді агента, дедуплікація, адаптери моделей OpenAI-сумісних серверів і Anthropic, цикл агента з пошуком через seekrelay-mcp, оркестрація запуску, журнал, розклад і команди `validate`, `run`, `tick`, `status` приймальні тести ядра та HTTP API для n8n (`serve`, `token create`) (A3-0…A3-12).
+| Task | What it finds | Where the result goes |
+|---|---|---|
+| `tech-radar` | New tools and releases that match the user's stack | Notes and a daily digest in the vault |
+| `jobs` | Job postings that match the skills profile | Cards in the Work Route database |
 
-- [Специфікація](docs/specification.md)
-- [Дорожня карта](docs/roadmap.md)
-- [Smoke-тест A3-13](docs/a3-smoke-report.md) — запуски з реальною моделлю й SearXNG, знахідки перед A4
-- [Відкладене рев’ю Copilot](docs/deferred-review.md) — задачі A3, які Copilot перевіряє після 1 січня 2027
-- [Контракт seekrelay-mcp](docs/seekrelay-mcp-contract.md) — інструменти, поля, помилки для етапу A1
-- [Інтеграція з n8n](docs/n8n-integration.md) — проєкт схеми, реалізація в A3 і A5
-- [Контракт HTTP API раннера](docs/runner-api-contract.md) — `agent-runner serve` для n8n
-- [План профілів пошуку вакансій (A5c)](docs/search-profiles-plan.md) — регіони, формати, ротація за днями
-- Схеми: [завдання](src/agent_runner/schemas/task.schema.json), [відповідь агента](src/agent_runner/schemas/agent-output.schema.json), [налаштування раннера](src/agent_runner/schemas/runner.schema.json), [профіль користувача](src/agent_runner/schemas/profile.schema.json)
-- Приклади: [tech-radar](examples/tasks/tech-radar.yaml), [jobs](examples/tasks/jobs.yaml), [промпти](examples/prompts/), [синтетичний профіль](examples/profile.md), [профіль користувача `profile.json`](examples/profile.example.json)
+## How a run works
 
-Робочі завдання, промпти, профілі моделей і `runner.yaml` зберігаються в `~/.config/pkams-agent-runner/`, стан і журнали — в `~/.local/state/pkams-agent-runner/`. У цьому каталозі лише код, схеми та синтетичні приклади.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-dark.svg">
+  <img alt="Flow of one jobs run: n8n ticks the runner every 15 minutes, due tasks are queued and run one at a time, context comes from the vault, the local model calls web search in a loop within a budget, the answer is checked, new cards are deduplicated and inserted into the Work Route database and the run is journaled; contacts in the profile or an answer broken twice stop the run." src="docs/assets/system-light.svg">
+</picture>
 
-## Розробка
+1. **Schedule.** n8n calls `POST /tick`; the runner decides which task is due. Tasks run one at a time, because there is one model.
+2. **Context.** The prompt, the skills profile, the limits and the titles already found. The profile is checked for contact data first, and a run stops if it finds any.
+3. **Agent loop.** The model calls `web_search` and `web_extract` over MCP. The code enforces the budgets for searches, turns, tokens and time.
+4. **Answer check.** The answer must match a JSON schema and may cite only URLs that the tools really returned. A broken answer gets one retry.
+5. **Write.** Duplicates are dropped, web text is neutralised, and the result is written. Every run leaves a journal.
 
-Python 3.12+. Окреме середовище `agent-runner/.venv`. Точні версії залежностей — у `constraints.txt`.
+## Design decisions
+
+- **The model never writes anything itself.** It returns data; code checks it and writes it.
+- **Web text is untrusted.** It is framed as data for the model and neutralised before it reaches a note.
+- **Vault writes go through a separate tool**, `knowledge-service`, limited to the agent's own folders. Work Route rows are only added, never changed or deleted.
+- **Dry runs.** `--dry-run` does everything except the writes, so prompts can be compared safely.
+- **Models are interchangeable.** Adapters exist for OpenAI-compatible servers (such as llama.cpp) and for the Anthropic API.
+
+## Getting started
+
+You need Python 3.12+. Exact dependency versions are in `constraints.txt`.
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/pip install -c constraints.txt -e .
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover -v
+.venv/bin/agent-runner --help
 ```
 
-| Шлях | Зміст |
-| --- | --- |
-| `src/agent_runner/` | Пакет: `cli`, `domain` (об’єкти-значення), `interfaces` (межі для моделі, пошуку, Vault і годинника), `paths`, `errors`, `config` (завдання й `models.yaml`), `prompts` (читання промпту лише з `prompts/`), `schedule` (cron), `render` (нотатки й зведення), `vault_cli` (Vault через CLI `knowledge-service`), `sanitize` (нейтралізація тексту вебу), `ledger` (URL, повернені інструментами), `profile` (профіль навичок, перевірка на персональні дані, посилання на нотатки навичок), `answer` (перевірка відповіді агента й один повторний запит), `dedupe` (дедуплікація за ключами завдання, журнал хешів ключів), `model_openai` (адаптер OpenAI-сумісного сервера моделі), `model_anthropic` (адаптер API Anthropic через SDK), `bounds` (переписування аргументів пошуку й витягу до меж завдання), `search_mcp` (seekrelay-mcp як дочірній процес STDIO), `agent_loop` (цикл агента: інструменти, бюджети, облік URL, перевірка відповіді), `models` (вибір адаптера й ключ API зі змінної середовища), `settings` (`runner.yaml` і env-файл SeekRelay), `context` (початкові повідомлення моделі), `orchestrator` (один запуск від контексту до журналу), `journal` (журнали запусків і блокування раннера), `scheduler` (який слот розкладу пора виконати), `server` (HTTP API для n8n і токен) |
-| `src/agent_runner/schemas/` | JSON-схеми завдання, `models.yaml`, `runner.yaml` і відповіді агента, входять у пакет |
-| `tests/fixtures/vault/` | Синтетичний Vault: профіль навичок і дві машинні нотатки |
-| `tests/helpers.py` | `make_sandbox()` копіює Vault, приклади завдань і `models.yaml` у тимчасовий каталог |
+Tasks, prompts, model profiles and `runner.yaml` live in `~/.config/pkams-agent-runner/`; state and journals in `~/.local/state/pkams-agent-runner/`. This repository holds only code, schemas and made-up examples: [tasks](examples/tasks/), [prompts](examples/prompts/), [skills profile](examples/profile.md), [user profile](examples/profile.example.json).
 
-Тести не звертаються до мережі, реального Vault і каталогів `~/.config` та `~/.local/state`. Тести адаптера Vault запускають справжній CLI з `../knowledge-service/.venv` (або з `PKAMS_TEST_KS_ROOT`) на копії синтетичного Vault; без нього ці тести пропускаються.
+The commands are `validate`, `run`, `tick`, `status`, `serve` (the HTTP API for n8n) and `token create`.
+
+## Tests
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover
+```
+
+There are 626 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
+
+## Documentation
+
+The commit history and the documents below keep the whole path of the project: plans, decisions, reviews and mistakes. The detailed documents are in Ukrainian.
+
+- [Roadmap](docs/roadmap.md): stages with dates and results
+- [Specification](docs/specification.md)
+- [HTTP API contract](docs/runner-api-contract.md) and [n8n integration](docs/n8n-integration.md)
+- [Search tools contract](docs/seekrelay-mcp-contract.md)
+- [First smoke test with a real model](docs/a3-smoke-report.md)
+- [Review log](docs/deferred-review.md): who wrote each task and how it was checked
+- [Plan of job search profiles](docs/search-profiles-plan.md): the current work
+- Schemas: [task](src/agent_runner/schemas/task.schema.json), [agent answer](src/agent_runner/schemas/agent-output.schema.json), [runner settings](src/agent_runner/schemas/runner.schema.json), [user profile](src/agent_runner/schemas/profile.schema.json)
+
+## License
+
+[MIT](LICENSE)

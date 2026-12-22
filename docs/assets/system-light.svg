@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1206" width="1280" height="1206" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Work Route and the agent runner: one search run</title>
+<defs><filter id="s" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1f232822"/></filter><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f81f7"/></marker><marker id="ay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d29922"/></marker><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e5534b"/></marker><marker id="ae" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2da44e"/></marker><marker id="av" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8957e5"/></marker></defs>
+<rect x="0" y="0" width="1280" height="1206" rx="20" fill="#f6f8fa"/>
+<g transform="translate(40,0)">
+<text x="0" y="52" font-size="26" font-weight="700" fill="#1f2328">How a search run reaches Work Route</text>
+<text x="0" y="80" font-size="15" fill="#59636e">M1 → M15 is the happy path of the jobs task. Red: the run stops. Violet: limits and planned changes. One model, one task at a time.</text>
+<text x="0" y="146" font-size="13" font-weight="700" letter-spacing="1.2" fill="#59636e">SCHEDULE AND CONTEXT</text>
+<g filter="url(#s)"><rect x="0.0" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="0.0" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="16.0" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="32.0" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M1</text>
+<text x="58.0" y="192" font-size="17" font-weight="650" fill="#1f2328">Tick</text>
+<text x="16.0" y="224" font-size="14" fill="#59636e">n8n on a separate server</text>
+<text x="16.0" y="244" font-size="14" fill="#59636e">calls the runner every</text>
+<text x="16.0" y="264" font-size="14" fill="#59636e">15 min.</text>
+<g filter="url(#s)"><rect x="247.5" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="247.5" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="263.5" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="279.5" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M2</text>
+<text x="305.5" y="192" font-size="17" font-weight="650" fill="#1f2328">Due tasks</text>
+<text x="263.5" y="224" font-size="14" fill="#59636e">Cron slot per task; a slot</text>
+<text x="263.5" y="244" font-size="14" fill="#59636e">missed while the PC was off</text>
+<text x="263.5" y="264" font-size="14" fill="#59636e">is caught up.</text>
+<g filter="url(#s)"><rect x="495.0" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="495.0" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="511.0" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="527.0" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M3</text>
+<text x="553.0" y="192" font-size="17" font-weight="650" fill="#1f2328">Queue</text>
+<text x="511.0" y="224" font-size="14" fill="#59636e">One worker and one lock:</text>
+<text x="511.0" y="244" font-size="14" fill="#59636e">tasks run strictly one</text>
+<text x="511.0" y="264" font-size="14" fill="#59636e">after another.</text>
+<g filter="url(#s)"><rect x="742.5" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="742.5" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="758.5" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="774.5" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M4</text>
+<text x="800.5" y="192" font-size="17" font-weight="650" fill="#1f2328">Context</text>
+<text x="758.5" y="224" font-size="14" fill="#59636e">Prompt, skills profile and</text>
+<text x="758.5" y="244" font-size="14" fill="#59636e">notes from the Vault, cards</text>
+<text x="758.5" y="264" font-size="14" fill="#59636e">already found.</text>
+<g filter="url(#s)"><rect x="990.0" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="990.0" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="1006.0" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="1022.0" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M5</text>
+<text x="1048.0" y="192" font-size="17" font-weight="650" fill="#1f2328">Privacy</text>
+<text x="1006.0" y="224" font-size="14" fill="#59636e">Contacts in the profile</text>
+<text x="1006.0" y="244" font-size="14" fill="#59636e">stop the run; personal data</text>
+<text x="1006.0" y="264" font-size="14" fill="#59636e">never goes into queries.</text>
+<path d="M212.0,229.0 L243.5,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M459.5,229.0 L491.0,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M707.0,229.0 L738.5,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M954.5,229.0 L986.0,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M1095.0,300 L1095.0,321" fill="none" stroke="#e5534b" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="1029.8" y="324" width="130.39999999999998" height="30" rx="15" fill="#e5534b1f" stroke="#e5534b"/>
+<text x="1095.0" y="344" font-size="13.5" font-weight="600" text-anchor="middle" fill="#e5534b">Contacts found</text>
+<rect x="-14" y="386" width="1228" height="288" rx="18" fill="none" stroke="#afb8c1" stroke-dasharray="7 7"/>
+<text x="121.0" y="416" font-size="13" font-weight="700" letter-spacing="1.2" fill="#59636e">AGENT LOOP WITH THE LOCAL MODEL</text>
+<rect x="421.0" y="397" width="404.0" height="30" rx="15" fill="#8957e51f" stroke="#8957e5"/>
+<text x="623.0" y="417" font-size="13.5" font-weight="600" text-anchor="middle" fill="#8957e5">Budget · 20 searches, 8 page reads, 20 min per run</text>
+<path d="M1174.0,300 L1174.0,364 L105.0,364 L105.0,448" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<g filter="url(#s)"><rect x="0.0" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="0.0" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="16.0" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="32.0" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M6</text>
+<text x="58.0" y="484" font-size="17" font-weight="650" fill="#1f2328">Local model</text>
+<text x="16.0" y="516" font-size="14" fill="#59636e">Qwen on llama.cpp on this</text>
+<text x="16.0" y="536" font-size="14" fill="#59636e">PC, through an OpenAI-style</text>
+<text x="16.0" y="556" font-size="14" fill="#59636e">API.</text>
+<g filter="url(#s)"><rect x="247.5" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="247.5" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="263.5" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="279.5" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M7</text>
+<text x="305.5" y="484" font-size="17" font-weight="650" fill="#1f2328">Tool call</text>
+<text x="263.5" y="516" font-size="14" fill="#59636e">The model asks for</text>
+<text x="263.5" y="536" font-size="14" fill="#59636e">web_search or web_extract;</text>
+<text x="263.5" y="556" font-size="14" fill="#59636e">budgets are counted.</text>
+<g filter="url(#s)"><rect x="495.0" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="495.0" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="511.0" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="527.0" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M8</text>
+<text x="553.0" y="484" font-size="17" font-weight="650" fill="#1f2328">SeekRelay</text>
+<text x="511.0" y="516" font-size="14" fill="#59636e">Search goes through</text>
+<text x="511.0" y="536" font-size="14" fill="#59636e">SeekRelay and a local</text>
+<text x="511.0" y="556" font-size="14" fill="#59636e">SearXNG; no paid API.</text>
+<g filter="url(#s)"><rect x="742.5" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="742.5" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="758.5" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="774.5" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M9</text>
+<text x="800.5" y="484" font-size="17" font-weight="650" fill="#1f2328">Answer</text>
+<text x="758.5" y="516" font-size="14" fill="#59636e">The model returns JSON</text>
+<text x="758.5" y="536" font-size="14" fill="#59636e">items; one retry if it</text>
+<text x="758.5" y="556" font-size="14" fill="#59636e">breaks the schema.</text>
+<g filter="url(#s)"><rect x="990.0" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="990.0" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="1006.0" y="466" width="41" height="24" rx="12" fill="#2f81f722"/>
+<text x="1026.5" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M10</text>
+<text x="1057.0" y="484" font-size="17" font-weight="650" fill="#1f2328">Checks</text>
+<text x="1006.0" y="516" font-size="14" fill="#59636e">Source pages, dates, skills</text>
+<text x="1006.0" y="536" font-size="14" fill="#59636e">and facts; weak items are</text>
+<text x="1006.0" y="556" font-size="14" fill="#59636e">rejected.</text>
+<path d="M212.0,521.0 L243.5,521.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M459.5,521.0 L491.0,521.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M707.0,521.0 L738.5,521.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M954.5,521.0 L986.0,521.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M600.0,592 L600.0,618 L105.0,618 L105.0,594" fill="none" stroke="#2f81f7" stroke-width="2" stroke-linejoin="round" marker-end="url(#ab)"/>
+<text x="119.0" y="610" font-size="13" fill="#2f81f7">results go back to the model until it answers</text>
+<path d="M847.5,592 L847.5,613" fill="none" stroke="#e5534b" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="789.9" y="616" width="115.19999999999999" height="30" rx="15" fill="#e5534b1f" stroke="#e5534b"/>
+<text x="847.5" y="636" font-size="13.5" font-weight="600" text-anchor="middle" fill="#e5534b">Broken twice</text>
+<path d="M1174.0,592 L1174.0,696 L105.0,696 L105.0,740" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<text x="121.0" y="730" font-size="13" font-weight="700" letter-spacing="1.2" fill="#59636e">INTO WORK ROUTE</text>
+<g filter="url(#s)"><rect x="0.0" y="744" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="0.0" y="758" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="16.0" y="758" width="41" height="24" rx="12" fill="#2f81f722"/>
+<text x="36.5" y="775" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M11</text>
+<text x="67.0" y="776" font-size="17" font-weight="650" fill="#1f2328">Dedupe</text>
+<text x="16.0" y="808" font-size="14" fill="#59636e">Same link, or same company</text>
+<text x="16.0" y="828" font-size="14" fill="#59636e">and role as a known card:</text>
+<text x="16.0" y="848" font-size="14" fill="#59636e">skipped.</text>
+<g filter="url(#s)"><rect x="247.5" y="744" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="247.5" y="758" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="263.5" y="758" width="41" height="24" rx="12" fill="#2f81f722"/>
+<text x="284.0" y="775" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M12</text>
+<text x="314.5" y="776" font-size="17" font-weight="650" fill="#1f2328">Write cards</text>
+<text x="263.5" y="808" font-size="14" fill="#59636e">INSERT OR IGNORE into the</text>
+<text x="263.5" y="828" font-size="14" fill="#59636e">app database; your edits</text>
+<text x="263.5" y="848" font-size="14" fill="#59636e">stay as they are.</text>
+<g filter="url(#s)"><rect x="495.0" y="744" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="495.0" y="758" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="511.0" y="758" width="41" height="24" rx="12" fill="#2f81f722"/>
+<text x="531.5" y="775" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M13</text>
+<text x="562.0" y="776" font-size="17" font-weight="650" fill="#1f2328">Journal</text>
+<text x="511.0" y="808" font-size="14" fill="#59636e">Run status, new cards and</text>
+<text x="511.0" y="828" font-size="14" fill="#59636e">counters; n8n reads them</text>
+<text x="511.0" y="848" font-size="14" fill="#59636e">over the API.</text>
+<g filter="url(#s)"><rect x="742.5" y="744" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="742.5" y="758" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="758.5" y="758" width="41" height="24" rx="12" fill="#2f81f722"/>
+<text x="779.0" y="775" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M14</text>
+<text x="809.5" y="776" font-size="17" font-weight="650" fill="#1f2328">Refresh</text>
+<text x="758.5" y="808" font-size="14" fill="#59636e">Work Route re-reads the</text>
+<text x="758.5" y="828" font-size="14" fill="#59636e">database every 60 s and on</text>
+<text x="758.5" y="848" font-size="14" fill="#59636e">focus.</text>
+<g filter="url(#s)"><rect x="990.0" y="744" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="990.0" y="758" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="1006.0" y="758" width="41" height="24" rx="12" fill="#2f81f722"/>
+<text x="1026.5" y="775" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M15</text>
+<text x="1057.0" y="776" font-size="17" font-weight="650" fill="#1f2328">You decide</text>
+<text x="1006.0" y="808" font-size="14" fill="#59636e">Statuses, assessment,</text>
+<text x="1006.0" y="828" font-size="14" fill="#59636e">comparison and the first</text>
+<text x="1006.0" y="848" font-size="14" fill="#59636e">message.</text>
+<path d="M212.0,813.0 L243.5,813.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M459.5,813.0 L491.0,813.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M707.0,813.0 L738.5,813.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M954.5,813.0 L986.0,813.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<g filter="url(#s)"><rect x="247.5" y="968" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="247.5" y="982" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="263.5" y="982" width="59" height="24" rx="12" fill="#2f81f722"/>
+<text x="293.0" y="999" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">M12.1</text>
+<text x="332.5" y="1000" font-size="17" font-weight="650" fill="#1f2328">Vault notes</text>
+<text x="263.5" y="1032" font-size="14" fill="#59636e">tech-radar writes notes to</text>
+<text x="263.5" y="1052" font-size="14" fill="#59636e">the Vault, not to the app.</text>
+<path d="M352.5,884 L352.5,964" fill="none" stroke="#2f81f7" stroke-width="2" stroke-linejoin="round" marker-end="url(#ab)"/>
+<text x="362.5" y="912" font-size="13" fill="#2f81f7">sink: vault</text>
+<text x="515.0" y="990" font-size="14" font-weight="650" fill="#1f2328">Planned (stage P):</text>
+<rect x="515.0" y="1006" width="110.80000000000001" height="30" rx="15" fill="#8957e51f" stroke="#8957e5"/>
+<text x="570.4" y="1026" font-size="13.5" font-weight="600" text-anchor="middle" fill="#8957e5">profile.json</text>
+<rect x="633.8" y="1006" width="96.0" height="30" rx="15" fill="#8957e51f" stroke="#8957e5"/>
+<text x="681.8" y="1026" font-size="13.5" font-weight="600" text-anchor="middle" fill="#8957e5">CV parsing</text>
+<rect x="737.8" y="1006" width="133.0" height="30" rx="15" fill="#8957e51f" stroke="#8957e5"/>
+<text x="804.3" y="1026" font-size="13.5" font-weight="600" text-anchor="middle" fill="#8957e5">search profiles</text>
+<text x="515.0" y="1064" font-size="14" fill="#59636e">A PDF CV is parsed by the same local model in the same queue,</text>
+<text x="515.0" y="1086" font-size="14" fill="#59636e">reviewed in the app and saved as profile.json; M4 then reads it instead of the Vault.</text>
+<text x="515.0" y="1108" font-size="14" fill="#59636e">Search profiles add regions (Ukraine, Europe, worldwide) and formats, one per run.</text>
+</g></svg>
