@@ -118,24 +118,7 @@ class AnswerChecker:
 
     def problems(self, text: str) -> tuple[tuple[str, ...], Any]:
         """Parse and validate the whole answer. Returns (problems, parsed JSON)."""
-        if not isinstance(text, str) or not text.strip():
-            return ("the answer is empty; return the JSON object",), None
-        if len(text) > MAX_ANSWER_CHARS:
-            return ("the answer is too long",), None
-        text = text.strip()
-        fenced = _FENCE.match(text)
-        if fenced is not None:
-            text = fenced.group("body")
-        try:
-            data = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
-        except _DuplicateKey:
-            return ("the answer repeats a key in one object",), None
-        except json.JSONDecodeError as error:
-            return (f"the answer is not valid JSON (line {error.lineno}, column {error.colno})",), None
-        except (ValueError, RecursionError):
-            return ("the answer is not valid JSON",), None
-        errors = sorted(self._validator.iter_errors(data), key=_path_order)
-        return tuple(_describe(error) for error in errors[:MAX_PROBLEMS]), data
+        return answer_problems(text, self._validator)
 
     def check(self, data: Mapping[str, Any]) -> CheckedAnswer:
         """Item-level checks of an answer that passed the schema."""
@@ -254,6 +237,28 @@ class AnswerReview:
         if self.attempts >= MAX_ATTEMPTS:
             raise OutputInvalid("the agent answer failed validation after the retry", problems=problems)
         return RetryRequest(problems=problems, message=retry_message(problems))
+
+
+def answer_problems(text: str, validator: Draft202012Validator) -> tuple[tuple[str, ...], Any]:
+    """Parse one model answer strictly and check it against a schema: (problems, parsed JSON)."""
+    if not isinstance(text, str) or not text.strip():
+        return ("the answer is empty; return the JSON object",), None
+    if len(text) > MAX_ANSWER_CHARS:
+        return ("the answer is too long",), None
+    text = text.strip()
+    fenced = _FENCE.match(text)
+    if fenced is not None:
+        text = fenced.group("body")
+    try:
+        data = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+    except _DuplicateKey:
+        return ("the answer repeats a key in one object",), None
+    except json.JSONDecodeError as error:
+        return (f"the answer is not valid JSON (line {error.lineno}, column {error.colno})",), None
+    except (ValueError, RecursionError):
+        return ("the answer is not valid JSON",), None
+    errors = sorted(validator.iter_errors(data), key=_path_order)
+    return tuple(_describe(error) for error in errors[:MAX_PROBLEMS]), data
 
 
 def retry_message(problems: tuple[str, ...]) -> str:

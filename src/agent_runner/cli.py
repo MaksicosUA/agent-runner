@@ -105,7 +105,7 @@ def _vault_root(explicit: Path | None, settings: RunnerSettings) -> Path:
 
 def cmd_validate(args: argparse.Namespace, paths: RunnerPaths) -> int:
     config = load_config(paths)
-    for task in config.tasks.values():
+    for task in (*config.tasks.values(), *config.captures.values()):
         read_prompt(task, paths)
         for variant in list_prompt_variants(task, paths):
             read_prompt(task, paths, variant)
@@ -127,7 +127,8 @@ def cmd_validate(args: argparse.Namespace, paths: RunnerPaths) -> int:
             warnings.append(error.message)
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
-    print(f"ok: {len(config.tasks)} tasks, {len(config.models)} model profiles, runner.yaml")
+    captures = f"{len(config.captures)} capture tasks, " if config.captures else ""
+    print(f"ok: {len(config.tasks)} tasks, {captures}{len(config.models)} model profiles, runner.yaml")
     return 0
 
 

@@ -43,6 +43,7 @@ class RejectReason(StrEnum):
     WEAK_SOURCE = "weak_source"
     STALE = "stale"
     LIMIT = "limit"
+    NO_EVIDENCE = "no_evidence"  # capture tasks: nothing in the idea rests on the user's text
 
 
 # --- Task file (task.schema.json) -------------------------------------------------------------------
@@ -129,6 +130,45 @@ class Task:
     output: OutputSpec
     dedupe: DedupeSpec
     retention: RetentionSpec
+    source_path: Path
+
+
+# --- Capture task file (capture-task.schema.json) -----------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class IdeaProject:
+    """A project an idea may belong to. `note` is the Vault-relative path of its note, `name` the file name."""
+
+    note: str
+    name: str
+    about: str | None = None
+    aliases: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CaptureLimits:
+    max_items: int = 5
+    max_runtime_seconds: int = 600
+    max_total_tokens: int = 60_000
+
+
+@dataclass(frozen=True, slots=True)
+class CaptureTask:
+    """A validated task file with `kind: capture`. It is never scheduled and has no tools."""
+
+    id: str
+    title: str
+    enabled: bool
+    timezone: str
+    model: str
+    prompt: str
+    projects: tuple[IdeaProject, ...]
+    limits: CaptureLimits
+    note_type: str
+    status: str
+    folder: str
+    tags: tuple[str, ...]
     source_path: Path
 
 
@@ -298,6 +338,34 @@ class RejectedItem:
     title: str
     reason: RejectReason
     detail: str = ""
+
+
+# --- Ideas of a capture task (idea-output.schema.json) ------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Correction:
+    """Words speech recognition garbled: what the text says and what the model took it to mean."""
+
+    heard: str
+    meant: str
+
+
+@dataclass(frozen=True, slots=True)
+class Idea:
+    """One checked idea, its texts ready for Markdown. A section is None when the user did not state it."""
+
+    title: str
+    summary: str | None = None
+    problem: str | None = None
+    solution: str | None = None
+    hypothesis: str | None = None
+    benefit: str | None = None
+    risks: str | None = None
+    next_steps: tuple[str, ...] = ()
+    projects: tuple[IdeaProject, ...] = ()
+    questions: tuple[str, ...] = ()
+    corrections: tuple[Correction, ...] = ()
 
 
 # --- Vault ------------------------------------------------------------------------------------------

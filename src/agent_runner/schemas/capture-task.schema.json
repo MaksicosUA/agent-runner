@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pkams.local/agent-runner/capture-task.schema.json",
+  "title": "Agent Feeds capture task",
+  "description": "A task that turns a text the user dictated or typed into idea notes. It has no schedule, no search and no tools; it runs only on request.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "kind", "title", "enabled", "model", "prompt", "projects", "limits", "output"],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"},
+    "kind": {"const": "capture"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 80},
+    "enabled": {"type": "boolean"},
+    "timezone": {"type": "string", "default": "Europe/Kyiv", "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$"},
+    "model": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"},
+    "prompt": {"type": "string", "description": "Path relative to the task file.", "pattern": "^[^/\\\\][^\\\\]*\\.md$"},
+    "projects": {
+      "description": "The projects an idea may belong to. The model sees the name, the description and the aliases; the note gets a link to the project note.",
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["note"],
+        "properties": {
+          "note": {"type": "string", "description": "Vault-relative path of the project note; its file name is the project name.", "pattern": "^02_projects/[^\\[\\]|#^\\\\\\r\\n]+\\.md$", "maxLength": 200},
+          "about": {"type": "string", "description": "What the project does, in a few words: helps to recognise a garbled name.", "minLength": 1, "maxLength": 120, "pattern": "^[^\\r\\n]+$"},
+          "aliases": {
+            "description": "How the name sounds or gets written by speech recognition.",
+            "type": "array",
+            "maxItems": 10,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[^\\r\\n]+$"}
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_items": {"type": "integer", "minimum": 1, "maximum": 5, "default": 5},
+        "max_runtime_seconds": {"type": "integer", "minimum": 30, "maximum": 1800, "default": 600},
+        "max_total_tokens": {"type": "integer", "minimum": 1000, "maximum": 200000, "default": 60000}
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["note_type", "status", "folder"],
+      "properties": {
+        "note_type": {"const": "idea"},
+        "status": {"const": "new"},
+        "folder": {"type": "string", "pattern": "^01_ideas/agent-feeds/[a-z0-9][a-z0-9-]*$"},
+        "tags": {
+          "type": "array",
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9/_-]{0,39}$"}
+        }
+      }
+    }
+  }
+}

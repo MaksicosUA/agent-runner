@@ -5,8 +5,8 @@ frozen domain objects. Raises ConfigError on any problem.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any
 
@@ -15,9 +15,12 @@ from jsonschema import Draft202012Validator, ValidationError
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .domain import (
+    CaptureLimits,
+    CaptureTask,
     ContextSpec,
     DedupeSpec,
     DigestSpec,
+    IdeaProject,
     Limits,
     ModelProfile,
     OutputSpec,
@@ -28,7 +31,7 @@ from .domain import (
 )
 from .errors import ConfigError
 from .paths import RunnerPaths
-from .schemas import MODELS_SCHEMA, TASK_SCHEMA, load_schema
+from .schemas import CAPTURE_TASK_SCHEMA, MODELS_SCHEMA, TASK_SCHEMA, load_schema
 from .schedule import parse_cron
 
 MAX_CONFIG_BYTES = 64 * 1024
@@ -52,6 +55,8 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 class RunnerConfig:
     tasks: Mapping[str, Task]
     models: Mapping[str, ModelProfile]
+    # Tasks with `kind: capture`, apart from `tasks`: nothing that schedules or searches may ever see them.
+    captures: Mapping[str, CaptureTask] = field(default_factory=lambda: MappingProxyType({}))
 
 
 def _read_yaml(path: Path) -> Any:
@@ -104,19 +109,17 @@ def _validate_schema(path: Path, schema: dict, document: Any) -> None:
 
 
 def load_task(path: Path) -> Task:
-    data = _read_yaml(path)
+    return _search_task(path, _read_yaml(path))
+
+
+def _search_task(path: Path, data: dict) -> Task:
     schema = load_schema(TASK_SCHEMA)
     _validate_schema(path, schema, data)
 
     id_ = data["id"]
     if path.stem != id_:
         raise ConfigError(f"{path.name}: id {id_!r} must match the file name")
-
-    tz_str = data.get("timezone", DEFAULT_TIMEZONE)
-    try:
-        ZoneInfo(tz_str)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise ConfigError(f"{path.name}: unknown timezone {tz_str!r}") from None
+    tz_str = _timezone(path, data)
 
     try:
         parse_cron(data["schedule"])
@@ -233,14 +236,76 @@ def load_task(path: Path) -> Task:
     )
 
 
+def _timezone(path: Path, data: dict) -> str:
+    name = data.get("timezone", DEFAULT_TIMEZONE)
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ConfigError(f"{path.name}: unknown timezone {name!r}") from None
+    return name
+
+
+def load_capture(path: Path) -> CaptureTask:
+    return _capture_task(path, _read_yaml(path))
+
+
+def _capture_task(path: Path, data: dict) -> CaptureTask:
+    _validate_schema(path, load_schema(CAPTURE_TASK_SCHEMA), data)
+    if path.stem != data["id"]:
+        raise ConfigError(f"{path.name}: id {data['id']!r} must match the file name")
+
+    projects = []
+    for entry in data["projects"]:
+        note = entry["note"]
+        if any(part in ("", ".", "..") for part in note.split("/")):
+            raise ConfigError(f"{path.name}: a project note path must not contain empty, . or .. segments")
+        projects.append(IdeaProject(
+            note=note, name=PurePosixPath(note).stem, about=entry.get("about"),
+            aliases=tuple(entry.get("aliases", [])),
+        ))
+    # One spelling must lead to one project, or the model's choice would depend on the order of the list.
+    owners: dict[str, IdeaProject] = {}
+    for project in projects:
+        for spelling in {" ".join(text.split()).casefold() for text in (project.name, *project.aliases)}:
+            if spelling in owners:
+                raise ConfigError(f"{path.name}: two projects share a name or an alias")
+            owners[spelling] = project
+
+    output = data["output"]
+    return CaptureTask(
+        id=data["id"],
+        title=data["title"],
+        enabled=data["enabled"],
+        timezone=_timezone(path, data),
+        model=data["model"],
+        prompt=data["prompt"],
+        projects=tuple(projects),
+        limits=CaptureLimits(**data["limits"]),
+        note_type=output["note_type"],
+        status=output["status"],
+        folder=output["folder"],
+        tags=tuple(output.get("tags", [])),
+        source_path=path,
+    )
+
+
 def load_tasks(tasks_dir: Path) -> dict[str, Task]:
+    """The scheduled search tasks of the directory."""
+    return _load_all(tasks_dir)[0]
+
+
+def _load_all(tasks_dir: Path) -> tuple[dict[str, Task], dict[str, CaptureTask]]:
     if not tasks_dir.is_dir():
         raise ConfigError("tasks directory not found")
-    tasks = {}
+    tasks, captures = {}, {}
     for entry in sorted(tasks_dir.iterdir()):
         if entry.is_file() and entry.suffix == ".yaml" and not entry.name.startswith("."):
-            tasks[entry.stem] = load_task(entry)
-    return dict(sorted(tasks.items()))
+            data = _read_yaml(entry)
+            if data.get("kind") == "capture":
+                captures[entry.stem] = _capture_task(entry, data)
+            else:
+                tasks[entry.stem] = _search_task(entry, data)
+    return dict(sorted(tasks.items())), dict(sorted(captures.items()))
 
 
 def load_models(models_file: Path) -> dict[str, ModelProfile]:
@@ -264,11 +329,12 @@ def load_models(models_file: Path) -> dict[str, ModelProfile]:
 
 def load_config(paths: RunnerPaths) -> RunnerConfig:
     models = load_models(paths.models_file)
-    tasks = load_tasks(paths.tasks_dir)
-    for task in tasks.values():
+    tasks, captures = _load_all(paths.tasks_dir)
+    for task in (*tasks.values(), *captures.values()):
         if task.model not in models:
             raise ConfigError(f"{task.source_path.name}: unknown model profile {task.model!r}")
     return RunnerConfig(
         tasks=MappingProxyType(tasks),
         models=MappingProxyType(models),
+        captures=MappingProxyType(captures),
     )

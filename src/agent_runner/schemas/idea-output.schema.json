@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pkams.local/agent-runner/idea-output.schema.json",
+  "title": "Ideas found in a dictated text",
+  "description": "The only answer a capture task accepts. Every filled section carries a quote from the text it rests on.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ideas"],
+  "properties": {
+    "ideas": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "summary", "problem", "solution", "hypothesis", "benefit", "risks", "next_steps", "projects", "questions", "corrections"],
+        "properties": {
+          "title": {"type": "string", "minLength": 1, "maxLength": 120},
+          "summary": {"$ref": "#/$defs/section"},
+          "problem": {"$ref": "#/$defs/optional_section"},
+          "solution": {"$ref": "#/$defs/optional_section"},
+          "hypothesis": {"$ref": "#/$defs/optional_section"},
+          "benefit": {"$ref": "#/$defs/optional_section"},
+          "risks": {"$ref": "#/$defs/optional_section"},
+          "next_steps": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/section"}},
+          "projects": {"type": "array", "maxItems": 3, "items": {"type": "string", "minLength": 1, "maxLength": 200}},
+          "questions": {"type": "array", "maxItems": 3, "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+          "corrections": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["heard", "meant"],
+              "properties": {
+                "heard": {"type": "string", "minLength": 1, "maxLength": 100},
+                "meant": {"type": "string", "minLength": 1, "maxLength": 100}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "quote"],
+      "properties": {
+        "text": {"type": "string", "minLength": 1, "maxLength": 1500},
+        "quote": {"type": "string", "minLength": 1, "maxLength": 1000}
+      }
+    },
+    "optional_section": {"anyOf": [{"$ref": "#/$defs/section"}, {"type": "null"}]}
+  }
+}

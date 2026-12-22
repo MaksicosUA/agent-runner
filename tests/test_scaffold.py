@@ -16,6 +16,7 @@ from agent_runner.domain import Limits, RunStatus, SkillsProfile, Skill
 from agent_runner.errors import ConfigError
 from agent_runner.paths import APP_NAME, ENV_CONFIG_DIR, ENV_STATE_DIR, RunnerPaths
 from agent_runner.schemas import (
+    CAPTURE_TASK_SCHEMA, IDEA_OUTPUT_SCHEMA,
     AGENT_OUTPUT_SCHEMA,
     MODELS_SCHEMA,
     PROFILE_SCHEMA,
@@ -100,7 +101,8 @@ class CliTests(unittest.TestCase):
 
 class SchemaTests(unittest.TestCase):
     def test_packaged_schemas_are_valid_draft_2020_12(self):
-        for name in (TASK_SCHEMA, AGENT_OUTPUT_SCHEMA, MODELS_SCHEMA, RUNNER_SCHEMA, PROFILE_SCHEMA):
+        for name in (TASK_SCHEMA, AGENT_OUTPUT_SCHEMA, MODELS_SCHEMA, RUNNER_SCHEMA, PROFILE_SCHEMA,
+                     CAPTURE_TASK_SCHEMA, IDEA_OUTPUT_SCHEMA):
             with self.subTest(name=name):
                 Draft202012Validator.check_schema(load_schema(name))
 

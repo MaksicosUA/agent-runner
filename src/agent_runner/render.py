@@ -32,6 +32,7 @@ REJECT_LABELS = {
     RejectReason.WEAK_SOURCE: "перше джерело — головна сторінка чи добірка",
     RejectReason.STALE: "усі джерела старші за вікно пошуку",
     RejectReason.LIMIT: "понад ліміт пунктів",
+    RejectReason.NO_EVIDENCE: "немає опори в тексті користувача",
 }
 
 

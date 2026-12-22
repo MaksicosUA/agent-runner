@@ -1,0 +1,23 @@
+# Made-up example of a capture task: a dictated text becomes idea notes. See docs/voice-ideas.md.
+schema_version: "1"
+id: voice
+kind: capture
+title: Voice ideas
+enabled: false
+timezone: Europe/Kyiv
+model: local-qwen
+prompt: ../prompts/voice.md
+projects:
+  - note: 02_projects/Garden Helper/Garden Helper.md
+    about: watering schedule for house plants
+    aliases: [гарден хелпер, садовий помічник]
+  - note: 02_projects/Book Shelf/Book Shelf.md
+    about: catalogue of a home library
+    aliases: [бук шелф, букшелф]
+limits:
+  max_items: 5
+output:
+  note_type: idea
+  status: new
+  folder: 01_ideas/agent-feeds/voice
+  tags: [voice-idea]
