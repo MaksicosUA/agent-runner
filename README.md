@@ -42,7 +42,7 @@ python3.12 -m venv .venv
 
 Tasks, prompts, model profiles and `runner.yaml` live in `~/.config/pkams-agent-runner/`; state and journals in `~/.local/state/pkams-agent-runner/`. This repository holds only code, schemas and made-up examples: [tasks](examples/tasks/), [prompts](examples/prompts/), [skills profile](examples/profile.md), [user profile](examples/profile.example.json).
 
-The commands are `validate`, `run`, `tick`, `status`, `serve` (the HTTP API for n8n) and `token create`.
+The commands are `validate`, `run`, `tick`, `status`, `report` (compares prompt variants), `serve` (the HTTP API for n8n) and `token create`.
 
 ## Tests
 
