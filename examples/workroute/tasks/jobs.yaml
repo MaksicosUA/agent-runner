@@ -1,0 +1,43 @@
+# Приклад завдання `jobs`, яке читає профіль користувача з Work Route і пише туди картки.
+# У runner.yaml потрібно:
+#   workroute:
+#     db: ~/.local/share/com.max.workroute/work-route.sqlite3
+#     profile: ~/.local/share/com.max.workroute/profile.json
+schema_version: "1"
+id: jobs
+title: Вакансії під мій профіль
+enabled: false
+schedule: "0 9 * * 1-5"
+timezone: Europe/Kyiv
+model: local-qwen
+prompt: ../prompts/jobs.md
+context:
+  profile_source: workroute   # навички, ролі, рівні, мови, формати, країна й оплата — з профілю застосунку
+  profile: null
+  history_days: 60
+tools: [web_search, web_extract]
+search:
+  time_range: week
+  topic: general
+  max_results: 10
+  min_interval_seconds: 5
+limits:
+  min_items: 0
+  max_items: 15
+  max_searches: 20
+  max_extracts: 8
+  max_turns: 20
+  max_runtime_seconds: 1200
+  max_total_tokens: 300000
+output:
+  sink: workroute
+  note_type: inbox            # для sink workroute обов'язкові, але не використовуються
+  status: new
+  folder: 00_inbox/agent-feeds/jobs
+  digest:
+    enabled: false
+dedupe:
+  keys: [url]
+  window_days: 60
+retention:
+  days: null

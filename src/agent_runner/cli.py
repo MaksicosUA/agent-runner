@@ -26,6 +26,7 @@ from .report import build_report, parse_day
 from .scheduler import DONE, slot_state, task_status
 from .server import create_token, serve
 from .settings import RunnerSettings, load_settings
+from .user_profile import load_user_profile
 from .vault_cli import KnowledgeServiceCLI
 
 
@@ -88,7 +89,7 @@ def make_orchestrator(paths: RunnerPaths, config: RunnerConfig, vault_root: Path
         timeout_s=settings.knowledge_service_timeout,
     )
     return Orchestrator(paths=paths, config=config, vault=vault, tools_factory=seekrelay_tools(settings.search),
-                        workroute_db=settings.workroute_db)
+                        workroute_db=settings.workroute_db, workroute_profile=settings.workroute_profile)
 
 
 def _vault_root(explicit: Path | None, settings: RunnerSettings) -> Path:
@@ -114,6 +115,10 @@ def cmd_validate(args: argparse.Namespace, paths: RunnerPaths) -> int:
                            ("search_server.command", settings.search.command)):
         if not program.is_file() or not os.access(program, os.X_OK):
             raise ConfigError(f"runner.yaml: {label} is not an executable file")
+    if any(task.context.profile_source == "workroute" for task in config.tasks.values()):
+        if settings.workroute_profile is None:
+            raise ConfigError("runner.yaml: context.profile_source workroute needs workroute.profile")
+        load_user_profile(settings.workroute_profile)
     warnings = []
     for profile in config.models.values():
         try:

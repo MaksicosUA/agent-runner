@@ -175,6 +175,14 @@ def load_task(path: Path) -> Task:
         if retention_days is not None:
             raise ConfigError(f"{path.name}: retention.days must be null for the workroute sink")
 
+    context_data = data["context"]
+    profile_source = context_data.get("profile_source", "vault")
+    if profile_source == "workroute":
+        if sink != "workroute":
+            raise ConfigError(f"{path.name}: context.profile_source workroute needs output.sink workroute")
+        if context_data.get("profile") is not None:
+            raise ConfigError(f"{path.name}: context.profile must be null with profile_source workroute")
+
     output = OutputSpec(
         note_type=output_data["note_type"],
         status=output_data["status"],
@@ -194,9 +202,10 @@ def load_task(path: Path) -> Task:
         model=data["model"],
         prompt=data["prompt"],
         context=ContextSpec(
-            profile=data["context"].get("profile"),
-            history_days=data["context"]["history_days"],
-            notes=tuple(data["context"].get("notes", [])),
+            profile=context_data.get("profile"),
+            history_days=context_data["history_days"],
+            notes=tuple(context_data.get("notes", [])),
+            profile_source=profile_source,
         ),
         tools=frozenset(ToolName(t) for t in data.get("tools", [])),
         search=SearchBounds(

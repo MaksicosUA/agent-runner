@@ -25,6 +25,11 @@
       "required": ["profile", "history_days"],
       "properties": {
         "profile": {"type": ["string", "null"], "description": "Vault-relative path of the skills profile note.", "pattern": "^[^/].*\\.md$"},
+        "profile_source": {
+          "enum": ["vault", "workroute"],
+          "default": "vault",
+          "description": "vault: the note named in profile. workroute: the Work Route user profile (runner.yaml workroute.profile); needs output.sink workroute and profile null."
+        },
         "history_days": {"type": "integer", "minimum": 0, "maximum": 365},
         "notes": {
           "type": "array",

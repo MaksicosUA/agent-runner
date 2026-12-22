@@ -19,7 +19,8 @@ runs as `archive --dry-run`, and the dedupe log is not touched.
 
 With `output.sink: workroute` steps 1, 3 and 4 use the Work Route database instead of the Vault: the history
 is the titles of the cards already there, dedupe also checks those cards, and the write is `INSERT OR IGNORE`
-of the new cards. No note, digest or archive is written; the skills profile is still read from the Vault.
+of the new cards. No note, digest or archive is written. The profile comes from the Vault note or, with
+`context.profile_source: workroute`, from the app's own profile.json.
 
 The caller must hold the runner lock (journal.runner_lock) around `execute()` and `run_opened()`. The
 server splits a run in two: `open_run()` journals it as `queued` and returns its id at once, `run_opened()`
@@ -59,6 +60,7 @@ from .prompts import list_prompt_variants, read_prompt
 from .render import NameRegistry, RunContext, RunStats, render_digest, render_note
 from .search_mcp import SeekRelayTools
 from .settings import SearchServerSettings
+from .user_profile import UserProfile, load_user_profile
 from .workroute import KnownCard, WorkRouteDb, card_from_item, card_id
 
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
@@ -113,6 +115,7 @@ class Orchestrator:
         model_factory: ModelFactory = default_models,
         clock: Clock | None = None,
         workroute_db: Path | None = None,
+        workroute_profile: Path | None = None,
     ) -> None:
         self.paths = paths
         self.config = config
@@ -121,6 +124,7 @@ class Orchestrator:
         self.model_factory = model_factory
         self.clock = clock or SystemClock()
         self.workroute_db = workroute_db
+        self.workroute_profile = workroute_profile
         self.journal = RunJournal(paths.runs_dir)
         self.dedupe_log = DedupeLog(paths.dedupe_log)
 
@@ -137,6 +141,8 @@ class Orchestrator:
             raise TaskDisabled("the task is disabled; only a dry run is allowed")
         if task.output.sink == "workroute" and self.workroute_db is None:
             raise ConfigError("the workroute sink needs workroute.db in runner.yaml")
+        if task.context.profile_source == "workroute" and self.workroute_profile is None:
+            raise ConfigError("context.profile_source workroute needs workroute.profile in runner.yaml")
         if request.prompt is not None:
             if not request.dry_run:
                 raise InvalidRequest("a prompt variant is only allowed for dry runs")
@@ -233,7 +239,12 @@ class Orchestrator:
         p.begin("context")
         prompt = read_prompt(task, self.paths, state.request.prompt)
         state.prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
-        profile = load_profile(self.vault, task.context.profile)
+        user: UserProfile | None = None
+        if task.context.profile_source == "workroute":
+            user = load_user_profile(self.workroute_profile)
+            profile = user.skills
+        else:
+            profile = load_profile(self.vault, task.context.profile)
         context_notes = load_context_notes(self.vault, task.context.notes)
         notes = self.vault.list_notes()
         profile, unlinked = resolve_skill_links(profile, notes, self.vault.obsidian_prefix)
@@ -262,6 +273,7 @@ class Orchestrator:
 
         messages = build_messages(
             task, prompt=prompt, profile=profile, history_titles=history_titles, day=day, notes=context_notes,
+            user=user,
         )
         p.end()
         max_output = model_profile.max_output_tokens or DEFAULT_MAX_OUTPUT_TOKENS

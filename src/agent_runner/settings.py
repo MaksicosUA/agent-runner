@@ -5,8 +5,8 @@ Both programs are started without a shell and must be given by absolute path, so
 another program. SeekRelay settings (SearXNG address, provider keys) come from an env file next to the
 configuration; that file must be a regular file owned by the current user with mode 600, and may only set
 the variables seekrelay-mcp is allowed to receive. `workroute.db` names the Work Route database that tasks
-with the workroute sink write their cards to; only its absolute path is checked here, the run checks that
-the file exists. Errors name the line and the variable, never a value.
+with the workroute sink write their cards to, `workroute.profile` the user profile of the same app; only the
+absolute paths are checked here, the run checks the files. Errors name the line and the variable, never a value.
 """
 
 from dataclasses import dataclass, field
@@ -47,6 +47,7 @@ class RunnerSettings:
     knowledge_service_timeout: int = DEFAULT_KS_TIMEOUT
     source: Path = field(default=Path("runner.yaml"))
     workroute_db: Path | None = None
+    workroute_profile: Path | None = None
 
 
 def load_settings(paths: RunnerPaths) -> RunnerSettings:
@@ -75,6 +76,7 @@ def load_settings(paths: RunnerPaths) -> RunnerSettings:
 
     workroute = data.get("workroute") or {}
     workroute_db = _optional_path(workroute.get("db"), f"{name}: workroute.db")
+    workroute_profile = _optional_path(workroute.get("profile"), f"{name}: workroute.profile")
 
     return RunnerSettings(
         knowledge_service=command,
@@ -88,6 +90,7 @@ def load_settings(paths: RunnerPaths) -> RunnerSettings:
         knowledge_service_timeout=ks.get("timeout_s", DEFAULT_KS_TIMEOUT),
         source=path,
         workroute_db=workroute_db,
+        workroute_profile=workroute_profile,
     )
 
 

@@ -108,6 +108,7 @@ class ContextSpec:
     profile: str | None
     history_days: int
     notes: tuple[str, ...] = ()
+    profile_source: Literal["vault", "workroute"] = "vault"
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +156,7 @@ class Skill:
     name: str
     level: str
     note_link: str | None = None
+    aliases: tuple[str, ...] = ()  # other spellings, only in the Work Route profile
 
 
 @dataclass(frozen=True, slots=True)

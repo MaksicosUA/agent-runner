@@ -39,7 +39,8 @@
       "additionalProperties": false,
       "required": ["db"],
       "properties": {
-        "db": {"$ref": "#/$defs/path"}
+        "db": {"$ref": "#/$defs/path"},
+        "profile": {"$ref": "#/$defs/path"}
       }
     }
   },

@@ -17,7 +17,7 @@ Two tasks run on it today:
 </picture>
 
 1. **Schedule.** n8n calls `POST /tick`; the runner decides which task is due. Tasks run one at a time, because there is one model.
-2. **Context.** The prompt, the skills profile, the limits and the titles already found. The profile is checked for contact data first, and a run stops if it finds any.
+2. **Context.** The prompt, the profile, the limits and the titles already found. The profile is a vault note or, for `jobs`, the user profile that Work Route keeps; roles, levels, languages, formats and pay come from it, not from the code or the prompt. It is checked for contact data first, and a run stops if it finds any.
 3. **Agent loop.** The model calls `web_search` and `web_extract` over MCP. The code enforces the budgets for searches, turns, tokens and time.
 4. **Answer check.** The answer must match a JSON schema and may cite only URLs that the tools really returned. A broken answer gets one retry.
 5. **Write.** Duplicates are dropped, web text is neutralised, and the result is written. Every run leaves a journal.
@@ -40,7 +40,7 @@ python3.12 -m venv .venv
 .venv/bin/agent-runner --help
 ```
 
-Tasks, prompts, model profiles and `runner.yaml` live in `~/.config/pkams-agent-runner/`; state and journals in `~/.local/state/pkams-agent-runner/`. This repository holds only code, schemas and made-up examples: [tasks](examples/tasks/), [prompts](examples/prompts/), [skills profile](examples/profile.md), [user profile](examples/profile.example.json).
+Tasks, prompts, model profiles and `runner.yaml` live in `~/.config/pkams-agent-runner/`; state and journals in `~/.local/state/pkams-agent-runner/`. This repository holds only code, schemas and made-up examples: [tasks](examples/tasks/), [prompts](examples/prompts/), [skills profile](examples/profile.md), [user profile](examples/profile.example.json), [a `jobs` task on the Work Route profile](examples/workroute/).
 
 The commands are `validate`, `run`, `tick`, `status`, `report` (compares prompt variants), `serve` (the HTTP API for n8n) and `token create`.
 
@@ -50,7 +50,7 @@ The commands are `validate`, `run`, `tick`, `status`, `report` (compares prompt 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover
 ```
 
-There are 626 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
+There are 656 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
 
 ## Documentation
 

@@ -84,7 +84,7 @@ def load_context_notes(vault: VaultGateway, paths: Sequence[str]) -> tuple[Conte
             raise ProfileError(f"cannot read a context note ({error.code})", code="profile_unavailable") from None
         if len(body) > MAX_CONTEXT_NOTE_CHARS:
             raise ProfileError("a context note is larger than 16 KiB", code="profile_invalid")
-        found = _personal_data_kinds(body)
+        found = personal_data_kinds(body)
         if found:
             raise ProfileError(
                 f"a context note contains personal data: {', '.join(found)}", code="profile_personal_data"
@@ -93,14 +93,14 @@ def load_context_notes(vault: VaultGateway, paths: Sequence[str]) -> tuple[Conte
     return tuple(notes)
 
 
-def _personal_data_kinds(text: str) -> list[str]:
+def personal_data_kinds(text: str) -> list[str]:
     """The kinds of contact data found in the text; the values themselves are never returned."""
     return [kind for kind, pattern in _PERSONAL_DATA if pattern.search(text)]
 
 
 def check_personal_data(text: str) -> None:
     """Raise ProfileError naming the kinds of contact data found; the values are never repeated."""
-    found = _personal_data_kinds(text)
+    found = personal_data_kinds(text)
     if found:
         raise ProfileError(f"the skills profile contains personal data: {', '.join(found)}", code="profile_personal_data")
 
@@ -122,10 +122,16 @@ def parse_profile(body: str) -> SkillsProfile:
 
 
 def find_skill(profile: SkillsProfile, name: str) -> Skill | None:
-    """The profile skill with this name, compared after NFC, case folding and whitespace collapsing."""
+    """The profile skill with this name, compared after NFC, case folding and whitespace collapsing.
+
+    A name wins over another skill's alias, so an alias can never hide a skill of its own.
+    """
     key = skill_key(name)
     for skill in profile.skills:
         if skill_key(skill.name) == key:
+            return skill
+    for skill in profile.skills:
+        if any(skill_key(alias) == key for alias in skill.aliases):
             return skill
     return None
 

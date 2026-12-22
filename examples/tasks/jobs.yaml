@@ -1,4 +1,5 @@
 # Приклад. Робочі завдання зберігаються в ~/.config/pkams-agent-runner/tasks/.
+# Варіант із записом у Work Route і профілем із застосунку: examples/workroute/.
 schema_version: "1"
 id: jobs
 title: Вакансії під мій стек
