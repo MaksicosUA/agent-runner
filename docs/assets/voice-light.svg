@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 880" width="1280" height="880" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>agent-runner: how a dictated idea becomes a note</title>
+<defs><filter id="s" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1f232822"/></filter><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f81f7"/></marker><marker id="ay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d29922"/></marker><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e5534b"/></marker><marker id="ae" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2da44e"/></marker><marker id="av" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8957e5"/></marker></defs>
+<rect x="0" y="0" width="1280" height="880" rx="20" fill="#f6f8fa"/>
+<g transform="translate(40,0)">
+<text x="0" y="52" font-size="26" font-weight="700" fill="#1f2328">How a dictated idea becomes a note</text>
+<text x="0" y="80" font-size="15" fill="#59636e">V1 → V11 is the happy path. Amber: the model failed, the idea is kept anyway. Red: the message stops here. Violet: conditions and limits.</text>
+<text x="0" y="146" font-size="13" font-weight="700" letter-spacing="1.2" fill="#59636e">VOICE-INBOX · ON A SERVER THAT IS ALWAYS ON</text>
+<g filter="url(#s)"><rect x="0.0" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="0.0" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="16.0" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="32.0" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V1</text>
+<text x="58.0" y="192" font-size="17" font-weight="650" fill="#1f2328">Message</text>
+<text x="16.0" y="224" font-size="14" fill="#59636e">You send a voice message or</text>
+<text x="16.0" y="244" font-size="14" fill="#59636e">a text to a private</text>
+<text x="16.0" y="264" font-size="14" fill="#59636e">Telegram bot.</text>
+<g filter="url(#s)"><rect x="247.5" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="247.5" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="263.5" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="279.5" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V2</text>
+<text x="305.5" y="192" font-size="17" font-weight="650" fill="#1f2328">Owner</text>
+<text x="263.5" y="224" font-size="14" fill="#59636e">Only the paired chat is</text>
+<text x="263.5" y="244" font-size="14" fill="#59636e">heard; nobody else gets an</text>
+<text x="263.5" y="264" font-size="14" fill="#59636e">answer.</text>
+<g filter="url(#s)"><rect x="495.0" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="495.0" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="511.0" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="527.0" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V3</text>
+<text x="553.0" y="192" font-size="17" font-weight="650" fill="#1f2328">Saved</text>
+<text x="511.0" y="224" font-size="14" fill="#59636e">Stored in the queue before</text>
+<text x="511.0" y="244" font-size="14" fill="#59636e">Telegram may drop it.</text>
+<g filter="url(#s)"><rect x="742.5" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="742.5" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="758.5" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="774.5" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V4</text>
+<text x="800.5" y="192" font-size="17" font-weight="650" fill="#1f2328">Speech</text>
+<text x="758.5" y="224" font-size="14" fill="#59636e">Parakeet Ultra on the CPU,</text>
+<text x="758.5" y="244" font-size="14" fill="#59636e">up to 10 min. A typed idea</text>
+<text x="758.5" y="264" font-size="14" fill="#59636e">skips this.</text>
+<g filter="url(#s)"><rect x="990.0" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="990.0" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="1006.0" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="1022.0" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V5</text>
+<text x="1048.0" y="192" font-size="17" font-weight="650" fill="#1f2328">Reply</text>
+<text x="1006.0" y="224" font-size="14" fill="#59636e">The bot shows the first 500</text>
+<text x="1006.0" y="244" font-size="14" fill="#59636e">characters of what it</text>
+<text x="1006.0" y="264" font-size="14" fill="#59636e">understood.</text>
+<path d="M212.0,229.0 L243.5,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M459.5,229.0 L491.0,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M707.0,229.0 L738.5,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M954.5,229.0 L986.0,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M352.5,300 L352.5,321" fill="none" stroke="#e5534b" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="279.7" y="324" width="145.6" height="30" rx="15" fill="#e5534b1f" stroke="#e5534b"/>
+<text x="352.5" y="344" font-size="13.5" font-weight="600" text-anchor="middle" fill="#e5534b">Stranger ignored</text>
+<path d="M847.5,300 L847.5,321" fill="none" stroke="#e5534b" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="782.3" y="324" width="130.39999999999998" height="30" rx="15" fill="#e5534b1f" stroke="#e5534b"/>
+<text x="847.5" y="344" font-size="13.5" font-weight="600" text-anchor="middle" fill="#e5534b">Failed 3 times</text>
+<rect x="-14" y="386" width="1228" height="456" rx="18" fill="none" stroke="#afb8c1" stroke-dasharray="7 7"/>
+<text x="121.0" y="416" font-size="13" font-weight="700" letter-spacing="1.2" fill="#59636e">AGENT-RUNNER · ON THE WORKSTATION</text>
+<rect x="435.0" y="397" width="373.59999999999997" height="30" rx="15" fill="#8957e51f" stroke="#8957e5"/>
+<text x="621.8" y="417" font-size="13.5" font-weight="600" text-anchor="middle" fill="#8957e5">Workstation off · the text waits on the server</text>
+<path d="M1174.0,300 L1174.0,370 L105.0,370 L105.0,448" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<g filter="url(#s)"><rect x="0.0" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="0.0" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="16.0" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="32.0" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V6</text>
+<text x="58.0" y="484" font-size="17" font-weight="650" fill="#1f2328">Hand over</text>
+<text x="16.0" y="516" font-size="14" fill="#59636e">n8n looks for waiting texts</text>
+<text x="16.0" y="536" font-size="14" fill="#59636e">every 5 min and passes them</text>
+<text x="16.0" y="556" font-size="14" fill="#59636e">on.</text>
+<g filter="url(#s)"><rect x="247.5" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="247.5" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="263.5" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="279.5" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V7</text>
+<text x="305.5" y="484" font-size="17" font-weight="650" fill="#1f2328">Turn</text>
+<text x="263.5" y="516" font-size="14" fill="#59636e">The idea joins the runner&#x27;s</text>
+<text x="263.5" y="536" font-size="14" fill="#59636e">queue: one model, one task</text>
+<text x="263.5" y="556" font-size="14" fill="#59636e">at a time.</text>
+<g filter="url(#s)"><rect x="495.0" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="495.0" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="511.0" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="527.0" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V8</text>
+<text x="553.0" y="484" font-size="17" font-weight="650" fill="#1f2328">Local model</text>
+<text x="511.0" y="516" font-size="14" fill="#59636e">Splits the text into up to</text>
+<text x="511.0" y="536" font-size="14" fill="#59636e">5 ideas and picks the</text>
+<text x="511.0" y="556" font-size="14" fill="#59636e">project of each.</text>
+<g filter="url(#s)"><rect x="742.5" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="742.5" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="758.5" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
+<text x="774.5" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V9</text>
+<text x="800.5" y="484" font-size="17" font-weight="650" fill="#1f2328">Quote check</text>
+<text x="758.5" y="516" font-size="14" fill="#59636e">A section stays only with a</text>
+<text x="758.5" y="536" font-size="14" fill="#59636e">real quote from your words.</text>
+<g filter="url(#s)"><rect x="990.0" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="990.0" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="1006.0" y="466" width="41" height="24" rx="12" fill="#2f81f722"/>
+<text x="1026.5" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V10</text>
+<text x="1057.0" y="484" font-size="17" font-weight="650" fill="#1f2328">Note</text>
+<text x="1006.0" y="516" font-size="14" fill="#59636e">One note per idea in the</text>
+<text x="1006.0" y="536" font-size="14" fill="#59636e">Obsidian vault, your exact</text>
+<text x="1006.0" y="556" font-size="14" fill="#59636e">words included.</text>
+<path d="M212.0,521.0 L243.5,521.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M459.5,521.0 L491.0,521.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M707.0,521.0 L738.5,521.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M954.5,521.0 L986.0,521.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<g filter="url(#s)"><rect x="742.5" y="676" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="742.5" y="690" width="4" height="110" rx="2" fill="#d29922"/>
+<rect x="758.5" y="690" width="50" height="24" rx="12" fill="#d2992222"/>
+<text x="783.5" y="707" font-size="13" font-weight="700" text-anchor="middle" fill="#d29922">V9.1</text>
+<text x="818.5" y="708" font-size="17" font-weight="650" fill="#1f2328">Kept as is</text>
+<text x="758.5" y="740" font-size="14" fill="#59636e">No usable answer twice: one</text>
+<text x="758.5" y="760" font-size="14" fill="#59636e">note holds your text alone.</text>
+<g filter="url(#s)"><rect x="990.0" y="676" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
+<rect x="990.0" y="690" width="4" height="110" rx="2" fill="#2f81f7"/>
+<rect x="1006.0" y="690" width="41" height="24" rx="12" fill="#2f81f722"/>
+<text x="1026.5" y="707" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V11</text>
+<text x="1057.0" y="708" font-size="17" font-weight="650" fill="#1f2328">Done</text>
+<text x="1006.0" y="740" font-size="14" fill="#59636e">The bot tells you the name</text>
+<text x="1006.0" y="760" font-size="14" fill="#59636e">of the new note.</text>
+<path d="M847.5,592 L847.5,672" fill="none" stroke="#d29922" stroke-width="2" stroke-linejoin="round" marker-end="url(#ay)"/>
+<text x="857.5" y="638" font-size="13" fill="#d29922">broken twice</text>
+<path d="M1095.0,592 L1095.0,672" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
+<path d="M954.5,745.0 L986.0,745.0" fill="none" stroke="#d29922" stroke-width="2" stroke-linejoin="round" marker-end="url(#ay)"/>
+<text x="4" y="702" font-size="14" font-weight="650" fill="#1f2328">Nothing gets lost on the way:</text>
+<text x="4" y="728" font-size="14" fill="#59636e">Every step is saved before the next one starts, so a restart goes on where it stopped.</text>
+<text x="4" y="750" font-size="14" fill="#59636e">A repeated message or report never makes a second note.</text>
+<text x="4" y="772" font-size="14" fill="#59636e">What failed is kept; /retry in the chat tries it again, /status shows the queue.</text>
+<text x="4" y="794" font-size="14" fill="#59636e">Speech and language models run locally; the service log holds no text.</text>
+</g></svg>

@@ -2,11 +2,12 @@
 
 A small service for a machine that is always on. It takes voice messages and texts from a private Telegram bot, transcribes the voice on the CPU and keeps everything in a queue until [agent-runner](../README.md) can turn it into notes. The workstation with the language model may be off meanwhile.
 
-```text
-Telegram ──► voice-inbox ──► n8n ──► agent-runner ──► Obsidian
-             queue, speech model,      └─ result ──► the bot says what was written
-             all replies of the bot
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/assets/voice-dark.svg">
+  <img alt="Way of a dictated idea: a message to a private Telegram bot is checked, saved in a queue and transcribed on an always-on server, and the bot replies with the text; n8n hands it to the runner on the workstation, the local model splits it into ideas, every section is checked against a quote, one note per idea is written and the bot names it; strangers are ignored, a recording that fails three times is kept for a retry, and a text the model cannot sort is saved as it is." src="../docs/assets/voice-light.svg">
+</picture>
+
+voice-inbox is the upper row. The n8n workflow that links the two rows is the next stage.
 
 ## What it takes care of
 

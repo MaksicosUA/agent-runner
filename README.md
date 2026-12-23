@@ -13,7 +13,7 @@ Two tasks run on it today:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-dark.svg">
-  <img alt="Flow of one jobs run: n8n ticks the runner every 15 minutes, due tasks are queued and run one at a time, context comes from the vault, the local model calls web search in a loop within a budget, the answer is checked, new cards are deduplicated and inserted into the Work Route database and the run is journaled; contacts in the profile or an answer broken twice stop the run." src="docs/assets/system-light.svg">
+  <img alt="Searches and voice ideas in one queue: n8n ticks the runner every 15 minutes and hands over dictated ideas from the Telegram bot, tasks run one at a time, context comes from the user profile and the vault, the local model calls web search in a loop within a budget, the answer is checked, and the result becomes cards in the Work Route database or notes in the vault; contacts in the profile or an answer broken twice stop a search run." src="docs/assets/system-light.svg">
 </picture>
 
 1. **Schedule.** n8n calls `POST /tick`; the runner decides which task is due. Tasks run one at a time, because there is one model.
@@ -21,6 +21,21 @@ Two tasks run on it today:
 3. **Agent loop.** The model calls `web_search` and `web_extract` over MCP. The code enforces the budgets for searches, turns, tokens and time.
 4. **Answer check.** The answer must match a JSON schema and may cite only URLs that the tools really returned. A broken answer gets one retry.
 5. **Write.** Duplicates are dropped, web text is neutralised, and the result is written. Every run leaves a journal.
+
+## Voice ideas
+
+Dictate an idea to a private Telegram bot, and it becomes a note in the vault, linked to the right project. This works while the workstation is off: the message waits in a queue on a small server.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/voice-dark.svg">
+  <img alt="Way of a dictated idea: a message to a private Telegram bot is checked, saved in a queue and transcribed on an always-on server, and the bot replies with the text; n8n hands it to the runner on the workstation, the local model splits it into ideas, every section is checked against a quote, one note per idea is written and the bot names it; strangers are ignored, a recording that fails three times is kept for a retry, and a text the model cannot sort is saved as it is." src="docs/assets/voice-light.svg">
+</picture>
+
+1. **On the server**, [voice-inbox](voice-inbox/) saves the message, turns speech into text on the CPU and replies with what it understood.
+2. **On the workstation**, the runner puts the text into the same queue as the searches. The local model splits it into ideas; a section without a real quote from the message is dropped.
+3. **In the vault**, every idea gets its own note with the exact words of the message. If the model fails, the note holds the text alone.
+
+Status on 23 December 2026: the runner's part is enabled on the workstation. voice-inbox is written, reviewed and tested; its installation on the server and the n8n workflow between the two come next. The design is in [docs/voice-ideas.md](docs/voice-ideas.md).
 
 ## Design decisions
 
@@ -44,8 +59,6 @@ Tasks, prompts, model profiles and `runner.yaml` live in `~/.config/pkams-agent-
 
 The commands are `validate`, `run`, `idea` (turns a dictated text into idea notes, see [voice ideas](docs/voice-ideas.md)), `tick`, `status`, `report` (compares prompt variants), `serve` (the HTTP API for n8n) and `token create`.
 
-[voice-inbox](voice-inbox/) is a separate small service in this repository: a Telegram queue that transcribes dictated ideas for the `idea` tasks, also while the workstation is off.
-
 ## Tests
 
 ```bash
@@ -60,6 +73,7 @@ The commit history and the documents below keep the whole path of the project: p
 
 - [Roadmap](docs/roadmap.md): stages with dates and results
 - [Specification](docs/specification.md)
+- [Voice ideas](docs/voice-ideas.md): design, speech model measurements and stages
 - [HTTP API contract](docs/runner-api-contract.md) and [n8n integration](docs/n8n-integration.md)
 - [Search tools contract](docs/seekrelay-mcp-contract.md)
 - [First smoke test with a real model](docs/a3-smoke-report.md)
