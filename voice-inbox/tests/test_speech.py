@@ -19,11 +19,11 @@ HERE = Path(__file__).resolve().parent
 
 
 def write_ogg(path, seconds):
-    """A Telegram voice message is mono Opus in an Ogg file. This one holds a quiet tone."""
+    """A Telegram voice message is mono Opus in an Ogg file. This one holds a quiet tone in frames of 20 ms."""
     with av.open(str(path), "w", format="ogg") as container:
         stream = container.add_stream("libopus", rate=48000, layout="mono")
-        wave = (numpy.sin(numpy.arange(int(seconds * 48000)) / 20) * 3000).astype("<i2")
-        for start in range(0, wave.size - 959, 960):
+        wave = (numpy.sin(numpy.arange(round(seconds * 50) * 960) / 20) * 3000).astype("<i2")
+        for start in range(0, wave.size, 960):
             frame = av.AudioFrame.from_ndarray(wave[None, start:start + 960], format="s16", layout="mono")
             frame.sample_rate, frame.pts = 48000, start
             for packet in stream.encode(frame):
@@ -78,10 +78,21 @@ class SpeechTests(unittest.TestCase):
             ("long", {}, ("text_too_long", True)), (None, {}, ("model_missing", False)),
             ("echo", {"audio": broken}, ("bad_audio", True)),
             ("echo", {"audio": self.folder / "absent.ogg"}, ("bad_audio", True)),
-            ("echo", {"max_voice_seconds": 2}, ("too_long", True)),
+            ("echo", {"max_voice_seconds": 1}, ("too_long", True)),
         ):
             with self.subTest(order=order, options=options):
                 self.assertEqual(self.code(order, **options), expected)
+
+    def test_the_limit_leaves_room_for_the_second_telegram_drops(self):
+        """3.98 s arrive announced as 3. What was accepted must not be refused after the download."""
+        for seconds, taken in ((3.02, True), (3.98, True), (4.02, False)):
+            with self.subTest(seconds=seconds):
+                audio = self.folder / "edge.ogg"
+                write_ogg(audio, seconds)
+                if taken:
+                    self.assertIn("2 threads", self.run_child("echo", audio=audio, max_voice_seconds=3))
+                else:
+                    self.assertEqual(self.code("echo", audio=audio, max_voice_seconds=3), ("too_long", True))
 
     def test_a_hanging_model_is_killed(self):
         clock = iter([0, *[100] * 50])

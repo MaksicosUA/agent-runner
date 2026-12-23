@@ -184,13 +184,18 @@ def _serve(_: argparse.Namespace, paths: Paths) -> int:
         service = Service(store=store, telegram=telegram, recognizer=ChildRecognizer(settings), settings=settings,
                           chat_id=chat_id, audio_dir=paths.audio_dir)
         server = make_server(service, host=host, port=port, token=token)
-        signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+
+        def stop(*_: object) -> None:  # in a thread: shutdown() waits for the loop that this handler interrupts
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
+        # systemd, Ctrl-C and a closed terminal end the service the same orderly way.
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            if signal.getsignal(number) is not signal.SIG_IGN:  # under nohup SIGHUP stays ignored
+                signal.signal(number, stop)
         service.start()
         service.log(f"{__version__} listens on {host}:{port}")
         try:
             server.serve_forever()
-        except KeyboardInterrupt:
-            pass
         finally:
             server.server_close()
             service.shut_down()

@@ -11,11 +11,11 @@ import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
-import sys
 from typing import Any
 from urllib.parse import urlsplit
 
 from . import __version__
+from .journal import log
 from .service import Service
 from .store import Item, UnknownItem, WrongState
 
@@ -62,7 +62,7 @@ class _Handler(BaseHTTPRequestHandler):
         except WrongState:
             status, payload = 409, {"error": "wrong_state", "message": "the item is in another state or run"}
         except Exception as error:
-            print(f"voice-inbox: api: internal error: {type(error).__name__}", file=sys.stderr, flush=True)
+            log(f"api: internal error: {type(error).__name__}")
             status, payload = 500, {"error": "internal_error", "message": "internal error; see the service log"}
         self._send(status, payload)
 
@@ -84,7 +84,7 @@ class _Handler(BaseHTTPRequestHandler):
             if method != "GET":
                 raise ApiError(405, "method_not_allowed", "use GET")
             if url.path == "/health":
-                return {"status": "ok", "version": __version__, **self.service.health()}
+                return {"version": __version__, **self.service.health()}
             items = self.service.store.pending(self.service.now(), MAX_PENDING)
             return {"items": [_public(item) for item in items]}
 
@@ -151,13 +151,14 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         line = (format % args).translate({code: "?" for code in range(32)})[:200]
-        print(f"voice-inbox: api: {line}", file=sys.stderr, flush=True)
+        log(f"api: {line}")
 
 
 def _public(item: Item) -> dict[str, Any]:
     received = datetime.fromtimestamp(item.received_at, timezone.utc)
     return {"id": item.id, "state": item.state, "text": item.text, "source": item.source,
-            "received_at": received.isoformat(timespec="seconds"), "run_id": item.run_id if item.state == "sent" else None}
+            "received_at": received.isoformat(timespec="seconds"),
+            "run_id": item.run_id if item.state == "sent" else None}
 
 
 def _no_more(body: Mapping[str, Any]) -> None:

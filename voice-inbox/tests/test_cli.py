@@ -172,8 +172,9 @@ class CheckTests(CliCase):
 
 
 RUN_SERVICE = """
-import http.client, sys
+import http.client, signal, sys
 from voice_inbox import cli, telegram
+signal.signal(signal.SIGINT, signal.default_int_handler)  # a test run in the background starts with Ctrl-C ignored
 port = int(sys.argv.pop(1))
 real = telegram.Telegram
 cli.Telegram = lambda token: real(token, connect=lambda timeout: http.client.HTTPConnection("127.0.0.1", port, timeout=timeout))
@@ -239,17 +240,31 @@ class ProcessTests(unittest.TestCase):
             self.port = probe.getsockname()[1]
         self.paths.config_file.write_text(f'model = "{self.model}"\nlisten = "127.0.0.1:{self.port}"\n')
 
-    def start(self, order):
+    def start(self, order, *, prefix=()):
         self.model.write_text(order, encoding="utf-8")
         path = os.pathsep.join([str(HERE / "fake_engine"), str(HERE.parent / "src")])
         self.log = (self.folder / "log").open("a+")
         self.addCleanup(self.log.close)
         process = subprocess.Popen(
-            [sys.executable, "-c", RUN_SERVICE, str(self.telegram_port), "--config-dir", str(self.paths.config_dir),
+            [*prefix, sys.executable, "-c", RUN_SERVICE, str(self.telegram_port), "--config-dir", str(self.paths.config_dir),
              "--data-dir", str(self.paths.data_dir), "serve"],
-            env={**os.environ, "PYTHONPATH": path}, stderr=self.log, stdout=self.log)
-        self.addCleanup(lambda: (process.poll() is None and process.kill(), process.wait()))
+            env={**os.environ, "PYTHONPATH": path}, stderr=self.log, stdout=self.log, start_new_session=True)
+        self.addCleanup(self.kill, process)
         return process
+
+    def children(self, process):
+        found = subprocess.run(["pgrep", "-P", str(process.pid)], capture_output=True, text=True, check=False)
+        return [int(pid) for pid in found.stdout.split()]
+
+    def kill(self, process):
+        """A power cut: like systemd, it leaves no child behind."""
+        children = self.children(process)
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        for pid in children:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
 
     def ask(self, method, path, body=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -272,9 +287,9 @@ class ProcessTests(unittest.TestCase):
     def test_an_idea_survives_a_kill_in_the_middle_and_is_written_once(self):
         self.telegram.voice()
         process = self.start("hang")
-        self.assertTrue(wait_until(lambda: self.attempts() == 1, 15), "the recording is being transcribed")
-        process.kill()
-        process.wait()
+        # The attempt is counted a moment before the child starts, so wait for both.
+        self.assertTrue(wait_until(lambda: self.attempts() == 1 and self.children(process), 15))
+        self.kill(process)
         process = self.start("echo")
         self.assertTrue(wait_until(lambda: self.telegram.sent, 15))
         self.assertEqual(self.telegram.texts, ["Прийняв. Розпізнав так:\n\n1.0 s, 2 threads, None"])
@@ -292,13 +307,31 @@ class ProcessTests(unittest.TestCase):
         for secret in (TOKEN, "S" * 10, str(OWNER), "1.0 s, 2", "Traceback"):
             self.assertNotIn(secret, log)
 
-    def test_sigterm_stops_a_running_transcription(self):
+    def test_a_service_under_nohup_outlives_its_terminal(self):
+        process = self.start("echo", prefix=("nohup",))
+        self.assertTrue(wait_until(lambda: self.telegram.offsets, 15), "the service is up")
+        os.killpg(process.pid, signal.SIGHUP)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            process.wait(timeout=2)  # an orderly stop takes about half a second
         self.telegram.voice()
-        process = self.start("hang")
-        self.assertTrue(wait_until(lambda: self.attempts() == 1, 15))
-        process.send_signal(signal.SIGTERM)
-        self.assertEqual(process.wait(timeout=15), 0)
-        self.assertEqual(self.attempts(), 0, "a stop is not an attempt")
+        self.assertTrue(wait_until(lambda: self.telegram.sent, 15))
+
+    def test_no_way_to_stop_the_service_counts_as_an_attempt(self):
+        """systemd signals the service alone (KillMode=mixed), a terminal signals the whole group."""
+        self.telegram.voice()
+        for number, whole_group in ((signal.SIGTERM, False), (signal.SIGINT, True), (signal.SIGHUP, True)):
+            with self.subTest(signal=number.name):
+                process = self.start("hang")
+                self.assertTrue(wait_until(lambda: self.attempts() == 1 and self.children(process), 15))
+                children = self.children(process)
+                if whole_group:
+                    os.killpg(process.pid, number)
+                else:
+                    process.send_signal(number)
+                self.assertEqual(process.wait(timeout=15), 0)
+                self.assertEqual(self.attempts(), 0, "a stop is not an attempt")
+                self.assertTrue(wait_until(lambda: not any(Path(f"/proc/{pid}").exists() for pid in children)),
+                                "the child must not outlive the service")
 
 
 if __name__ == "__main__":

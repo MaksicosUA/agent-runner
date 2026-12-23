@@ -23,19 +23,33 @@ Recognition uses [transcribe.cpp](https://github.com/handy-computer/transcribe.c
 
 Python 3.12+ on Linux x86_64.
 
-```bash
-python3.12 -m venv .venv
-.venv/bin/pip install -c constraints.txt -e .
-mkdir -p ~/.config/voice-inbox && cp config.example.toml ~/.config/voice-inbox/config.toml   # then edit it
+The service gets a folder of its own, so later changes in this checkout do not touch it.
 
-.venv/bin/voice-inbox set-token   # asks for the token from @BotFather and does not show it
-.venv/bin/voice-inbox pair        # shows a code; send it to the bot from your chat
-.venv/bin/voice-inbox api-token   # the token for n8n
-.venv/bin/voice-inbox check
-.venv/bin/voice-inbox serve
+```bash
+V=~/.local/share/voice-inbox
+python3.12 -m venv $V/venv
+$V/venv/bin/pip install -c constraints.txt .
+curl -L --create-dirs -o $V/models/parakeet-ultra-Q8_0.gguf \
+  https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/main/parakeet-ultra-Q8_0.gguf   # 0.7 GB
+mkdir -p ~/.config/voice-inbox
+cp config.example.toml ~/.config/voice-inbox/config.toml   # then edit it
+
+export PATH=$V/venv/bin:$PATH
+voice-inbox set-token   # asks for the token from @BotFather and does not show it
+voice-inbox pair        # shows a code; send it to the bot from your chat
+voice-inbox api-token   # the token for n8n
+voice-inbox check
+voice-inbox serve       # a first try by hand, Ctrl-C ends it
 ```
 
-[deploy/voice-inbox.service](deploy/voice-inbox.service) is a unit for the systemd of the user.
+[deploy/voice-inbox.service](deploy/voice-inbox.service) runs it under the systemd of the user:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/voice-inbox.service ~/.config/systemd/user/
+systemctl --user enable --now voice-inbox
+loginctl enable-linger   # keeps it running while nobody is logged in
+```
 
 | Command | What it does |
 |---|---|
@@ -53,16 +67,18 @@ In the chat: `/status`, `/retry`, `/help`.
 | `POST /items/{id}/sent` | `run_id` | The runner took the text |
 | `POST /items/{id}/done` | `run_id`, `status`, `notes` | The notes exist; the bot names them |
 | `POST /items/{id}/failed` | `run_id`, `code` | The run failed; the text is queued again after 15 minutes, then after an hour, then the user is told |
-| `GET /health` | | Numbers and the last error code |
+| `GET /health` | | Numbers and the last error code; `status` is `broken` when a worker of the service has died |
 
 Each report can be repeated safely. A report from another run gets `409`.
 
 ## Tests
 
 ```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -c constraints.txt -e .
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest
 ```
 
-They use an invented Telegram, a fake speech engine and temporary folders. Two of them start the real service process, kill it in the middle of a recording and check that the idea arrives once.
+They use an invented Telegram, a fake speech engine and temporary folders. Some start the real service process, stop it or cut its power in the middle of a recording, and check that the idea arrives once.
 
 The design and the measurements are in [docs/voice-ideas.md](../docs/voice-ideas.md) (Ukrainian).

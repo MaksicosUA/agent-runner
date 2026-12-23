@@ -50,9 +50,10 @@ class ChildRecognizer:
             "max_seconds": self.settings.max_voice_seconds, "vocabulary": list(self.settings.vocabulary),
         }).encode("ascii")
         deadline = self.clock() + self.settings.speech_timeout_seconds
-        # stderr is thrown away: a native library may print pieces of the transcript there.
+        # stderr is thrown away: a native library may print pieces of the transcript there. The session of its own
+        # keeps Ctrl-C away from the child: if it died first, the stop would look like a crash of the recording.
         process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL)
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
         try:
             data: bytes | None = request
             while True:

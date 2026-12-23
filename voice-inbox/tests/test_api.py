@@ -3,10 +3,10 @@
 import http.client
 import json
 import threading
-
 import unittest
+from unittest import mock
 
-from tests.fakes import START, ServiceCase
+from tests.fakes import START, LostStderr, ServiceCase
 from voice_inbox.api import make_server
 
 TOKEN = "t" * 43
@@ -91,6 +91,13 @@ class ApiTests(ServiceCase):
                     status, reply = self.ask("GET", path, **headers)
                     self.assertEqual(status, expected)
                     self.assertNotIn("items", reply)
+
+    def test_a_refusal_is_answered_without_a_journal(self):
+        with mock.patch("sys.stderr", LostStderr()):
+            self.assertEqual(self.ask("GET", "/health", Authorization=None)[0], 401)
+            self.store.close()
+            self.assertEqual(self.ask("GET", "/pending"), (500, {
+                "error": "internal_error", "message": "internal error; see the service log"}))
 
     def test_wrong_requests(self):
         done = f"/items/{self.first}/done"

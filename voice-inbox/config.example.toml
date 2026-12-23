@@ -3,8 +3,8 @@
 
 # The speech model, a GGUF file for transcribe.cpp.
 model = "~/.local/share/voice-inbox/models/parakeet-ultra-Q8_0.gguf"
-# Optional: `voice-inbox check` compares the file with this checksum.
-# model_sha256 = "..."
+# `voice-inbox check` compares the file with this checksum. Remove the line for another model.
+model_sha256 = "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59"
 
 # Names the speech model tends to garble, written the way they sound.
 vocabulary = ["сік релей", "воксентра"]

@@ -1,11 +1,13 @@
 """Receiving, transcribing, answering and cleaning up, with an invented Telegram."""
 
+import io
 import sqlite3
 import unittest
+from unittest import mock
 
-from tests.fakes import OWNER, START, STRANGER, ServiceCase, wait_until
-from voice_inbox import messages
-from voice_inbox.service import DOWNLOAD_PAUSE, RUN_PAUSES, SPEECH_PAUSES
+from tests.fakes import OWNER, START, STRANGER, LostStderr, ServiceCase, wait_until
+from voice_inbox import journal, messages
+from voice_inbox.service import OUTAGE_PAUSE, RUN_PAUSES, SPEECH_PAUSES
 from voice_inbox.speech import SpeechError, SpeechStopped
 from voice_inbox.telegram import MAX_FILE_BYTES, TelegramError
 
@@ -193,7 +195,7 @@ class SpeechTests(ServiceCase):
         self.telegram.fail["download"] = [TelegramError("network")] * 10
         for _ in range(10):
             self.speak()
-            self.clock.time += DOWNLOAD_PAUSE
+            self.clock.time += OUTAGE_PAUSE
         self.assertEqual((self.only().state, self.only().speech_attempts), ("received", 0))
         self.speak()
         self.assertEqual(self.only().state, "transcribed")
@@ -202,9 +204,35 @@ class SpeechTests(ServiceCase):
         self.telegram.fail["download"] = [OSError(28, "No space left")] * 5
         for _ in range(5):
             self.speak()
-            self.clock.time += DOWNLOAD_PAUSE
+            self.clock.time += OUTAGE_PAUSE
         self.speak()
         self.assertEqual(self.only().state, "transcribed")
+
+    def test_a_machine_that_cannot_start_the_child_does_not_use_up_the_attempts(self):
+        self.recognizer.answers = [*[OSError(12, "Cannot allocate memory")] * 5, "нарешті"]
+        for _ in range(5):
+            self.speak()
+            self.assertEqual((self.only().state, self.only().speech_attempts), ("received", 0))
+            self.clock.time += OUTAGE_PAUSE
+        self.speak()
+        self.assertEqual(self.only().text, "нарешті")
+
+    def test_the_download_is_not_an_attempt(self):
+        """A stop may end the process in the middle of a slow download, so nothing may be counted by then."""
+        counted, real = [], self.telegram.download
+
+        def download(file_id, target):
+            counted.append(self.only().speech_attempts)
+            real(file_id, target)
+            self.service.stop.set()
+
+        self.telegram.download = download
+        self.assertFalse(self.service.speech_once())
+        self.assertEqual((counted, self.only().speech_attempts, self.recognizer.calls), ([0], 0, []))
+        self.telegram.download = real
+        self.restart()
+        self.speak()
+        self.assertEqual((self.only().state, self.telegram.downloads), ("transcribed", ["file-1"]))
 
     def test_a_file_telegram_refuses_fails_after_three_attempts(self):
         self.telegram.files.clear()
@@ -359,6 +387,35 @@ class LoopTests(ServiceCase):
         self.assertTrue(wait_until(lambda: self.telegram.sent))
         self.service.shut_down(timeout=5)
         self.assertTrue(wait_until(lambda: not any(thread.is_alive() for thread in self.service._threads)))
+
+    def test_a_lost_journal_stops_nothing(self):
+        self.restart(log=journal.log)
+        self.telegram.fail["get_updates"] = [TelegramError("network")]  # the first line is about an error
+        with mock.patch("sys.stderr", LostStderr()):
+            self.service.start()
+            self.addCleanup(self.service.shut_down)
+            for number, text in enumerate(("перша", "друга"), 1):
+                self.telegram.message(text=text)
+                self.assertTrue(wait_until(lambda: len(self.store.ids()) == number), text)
+            self.assertEqual(self.service.health()["status"], "ok")
+            self.service.shut_down(timeout=5)
+
+    def test_the_journal_never_raises(self):
+        closed = io.StringIO()
+        closed.close()
+        for stream in (LostStderr(), closed):
+            with mock.patch("sys.stderr", stream):
+                journal.log("рядок")
+        with mock.patch("sys.stderr", io.StringIO()) as stream:
+            journal.log("рядок")
+        self.assertEqual(stream.getvalue(), "voice-inbox: рядок\n")
+
+    def test_health_tells_when_a_worker_is_gone(self):
+        self.service.start()
+        self.addCleanup(self.service.shut_down)
+        self.assertEqual(self.service.health()["status"], "ok")
+        self.service.shut_down(timeout=5)
+        self.assertTrue(wait_until(lambda: self.service.health()["status"] == "broken"))
 
     def test_pauses_after_errors(self):
         pause = self.service._pause

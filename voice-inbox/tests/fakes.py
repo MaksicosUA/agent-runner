@@ -94,6 +94,15 @@ class FakeRecognizer:
         return answer
 
 
+class LostStderr:
+    """stderr after its reader went away."""
+
+    def write(self, _):
+        raise BrokenPipeError
+
+    flush = write
+
+
 class Clock:
     def __init__(self):
         self.time = float(START + 1000)
@@ -119,14 +128,15 @@ class ServiceCase(unittest.TestCase):
         self.store = None
         self.restart()
 
-    def restart(self):
+    def restart(self, **options):
+        """`options` replace arguments of the service; `log=journal.log` keeps the real journal."""
         if self.store is not None:
             self.store.close()
         self.store = Store(self.folder / "queue.sqlite3")
         self.addCleanup(self.store.close)
         self.service = Service(store=self.store, telegram=self.telegram, recognizer=self.recognizer,
                                settings=self.settings, chat_id=OWNER, audio_dir=self.audio, now=self.clock,
-                               log=self.log.append)
+                               **{"log": self.log.append, **options})
 
     def poll(self):
         return self.service.poll_once(timeout=0)

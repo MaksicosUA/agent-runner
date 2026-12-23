@@ -20,11 +20,14 @@ class _Problem(Exception):
 
 
 def decode(path: str, max_seconds: int) -> Any:
-    """Mono 16 kHz float samples. The declared duration is not trusted: decoding stops at the limit."""
+    """Mono 16 kHz float samples. The declared duration is not trusted: decoding stops at the limit.
+
+    Telegram states whole seconds and drops the rest, so a recording it calls 600 s may last almost 601 s.
+    """
     import av
     import numpy
 
-    parts, total = [], 0
+    parts, total, limit = [], 0, (max_seconds + 1) * RATE
     try:
         with av.open(path) as container:
             if not container.streams.audio:
@@ -34,7 +37,7 @@ def decode(path: str, max_seconds: int) -> Any:
                 for piece in resampler.resample(frame):
                     samples = piece.to_ndarray().ravel()
                     total += samples.size
-                    if total > max_seconds * RATE:
+                    if total > limit:
                         raise _Problem("too_long")
                     parts.append(samples)
     except (av.FFmpegError, ValueError):

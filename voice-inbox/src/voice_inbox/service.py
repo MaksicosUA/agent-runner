@@ -12,20 +12,20 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 import sqlite3
-import sys
 import threading
 import time
 from typing import Any
 
 from . import messages
 from .config import Settings
+from .journal import log
 from .speech import MAX_TEXT_CHARS, Recognizer, SpeechError, SpeechStopped
 from .store import Item, NewItem, Reply, Store
 from .telegram import MAX_FILE_BYTES, Telegram, TelegramError
 
 POLL_SECONDS = 50
 SPEECH_PAUSES = (60, 300)  # after a failed attempt; one more attempt than pauses
-DOWNLOAD_PAUSE = 60
+OUTAGE_PAUSE = 60
 RUN_PAUSES = (15 * 60, 60 * 60)
 IDLE_SECONDS = 5
 CLEANUP_SECONDS = 3600
@@ -82,7 +82,7 @@ class Service:
     def __init__(
         self, *, store: Store, telegram: Telegram, recognizer: Recognizer, settings: Settings, chat_id: int,
         audio_dir: Path, now: Callable[[], float] = time.time,
-        log: Callable[[str], None] = lambda line: print(f"voice-inbox: {line}", file=sys.stderr, flush=True),
+        log: Callable[[str], None] = log,
     ) -> None:
         self.store = store
         self.telegram = telegram
@@ -191,27 +191,24 @@ class Service:
         item = self.store.next_recording(now)
         if item is None:
             return False
+        audio = self.audio_dir / f"{item.id}.ogg"
+        if not audio.exists() and not self._download(item, audio):
+            return True
+        if self.stop.is_set():
+            return False
         attempt = self.store.begin_speech(item.id)
         if attempt > len(SPEECH_PAUSES) + 1:  # every counted attempt took the whole service down
             self._give_up(item, "speech_crashed")
             return True
-        audio = self.audio_dir / f"{item.id}.ogg"
         started = time.monotonic()
         try:
-            if not audio.exists():
-                self.telegram.download(item.file_id or "", audio)
             text = self.recognizer.run(audio, self.stop)
         except SpeechStopped:
             self.store.undo_speech(item.id)
             return False
-        except (TelegramError, OSError) as error:
-            code = error.code if isinstance(error, TelegramError) else "disk_error"
-            if isinstance(error, TelegramError) and not error.temporary:
-                self._speech_problem(item, attempt, code, final=error.kind == "file_too_large")
-            else:  # no connection or no space: the recording waits as long as it takes
-                self.store.undo_speech(item.id)
-                self.store.postpone(item.id, self.now() + DOWNLOAD_PAUSE, code)
-                self._note(code)
+        except OSError:  # the child did not even start: the machine is short of something
+            self.store.undo_speech(item.id)
+            self._wait(item, "speech_not_started")
         except SpeechError as error:
             self._speech_problem(item, attempt, error.code, final=error.final)
         else:
@@ -220,6 +217,27 @@ class Service:
             self.log(f"{item.id}: transcribed, {len(text)} characters in {time.monotonic() - started:.0f} s")
             self._send_wake.set()
         return True
+
+    def _download(self, item: Item, audio: Path) -> bool:
+        """Fetch the recording. This is not an attempt yet: a stop, a lost connection or a full disk says nothing
+        about the recording. It counts only when Telegram refuses the file itself."""
+        try:
+            self.telegram.download(item.file_id or "", audio)
+            return True
+        except TelegramError as error:
+            if error.temporary:
+                self._wait(item, error.code)
+            else:
+                attempt = self.store.begin_speech(item.id)
+                self._speech_problem(item, attempt, error.code, final=error.kind == "file_too_large")
+        except OSError:
+            self._wait(item, "disk_error")
+        return False
+
+    def _wait(self, item: Item, code: str) -> None:
+        """The recording is not to blame, so it waits as long as it takes."""
+        self.store.postpone(item.id, self.now() + OUTAGE_PAUSE, code)
+        self._note(code)
 
     def _speech_problem(self, item: Item, attempt: int, code: str, *, final: bool) -> None:
         if final:
@@ -267,6 +285,7 @@ class Service:
     def health(self) -> dict[str, Any]:
         poll = self._last_poll
         return {
+            "status": "ok" if all(thread.is_alive() for thread in self._threads) else "broken",
             "queue": self.store.counts(), "replies_waiting": self.store.replies_waiting(),
             "last_poll_seconds_ago": None if poll is None else max(0, round(self.now() - poll)),
             "last_error": self._last_error,

@@ -8,6 +8,9 @@ StartLimitBurst=5
 ExecStart=%h/.local/share/voice-inbox/venv/bin/voice-inbox serve
 Restart=on-failure
 RestartSec=30
+# On a stop only the service gets the signal, and it ends the speech child itself. If systemd signalled both, the
+# child would die first and the recording would lose an attempt.
+KillMode=mixed
 # Recognition runs in a child process. It may use the idle CPU, never the turn of other services.
 Nice=10
 CPUWeight=20
