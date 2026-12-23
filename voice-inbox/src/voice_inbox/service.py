@@ -32,6 +32,8 @@ CLEANUP_SECONDS = 3600
 MAX_BACKOFF = 60
 SEEN = "👀"
 _COMMAND = re.compile(r"^/([A-Za-z_]+)(?:@\w+)?(?:\s|$)")
+_BUTTON = re.compile(r"^(ok|no):(tg-[0-9]{1,20}-[0-9]{1,20})$")
+MAX_REVIEW = 10
 _AUDIO_NAME = re.compile(r"^(tg-[0-9]+-[0-9]+)\.ogg(?:\.part)?$")
 
 
@@ -50,6 +52,32 @@ class Incoming:
     def item_id(self) -> str:
         # The date keeps ids apart when another bot starts counting its messages from 1 again.
         return f"tg-{self.date}-{self.message_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class Press:
+    """A button the owner pressed under a message of the bot."""
+
+    query_id: str
+    message_id: int
+    data: str
+
+
+def read_press(update: Mapping[str, Any], owner: int) -> Press | None:
+    """The press in an update, or None when it is not one of the owner in the private chat."""
+    query = update.get("callback_query")
+    if not isinstance(query, dict):
+        return None
+    message, sender = query.get("message"), query.get("from")
+    chat = message.get("chat") if isinstance(message, dict) else None
+    if not isinstance(chat, dict) or not isinstance(sender, dict):
+        return None
+    if chat.get("type") != "private" or chat.get("id") != owner or sender.get("id") != owner:
+        return None
+    query_id, message_id, data = query.get("id"), message.get("message_id"), query.get("data")
+    if not isinstance(query_id, str) or type(message_id) is not int or not isinstance(data, str):
+        return None
+    return Press(query_id, message_id, data)
 
 
 def read_update(update: Mapping[str, Any], owner: int) -> Incoming | None:
@@ -120,13 +148,16 @@ class Service:
         return len(updates)
 
     def _take(self, update: Mapping[str, Any]) -> None:
+        press = read_press(update, self.chat_id)
+        if press is not None:
+            self._pressed(update["update_id"], press)
+            return
         incoming = read_update(update, self.chat_id)
         if incoming is None:
             self.log("ignored an update that is not a message of the owner")
             self.store.accept(update["update_id"])
             return
-        item, reply = self._answer(incoming)
-        replies = [reply] if reply is not None else []
+        item, replies = self._answer(incoming)
         if item is not None and item.file_id is not None:
             replies = [Reply(SEEN, incoming.message_id, "reaction")]
         new = self.store.accept(update["update_id"], item, replies)
@@ -135,31 +166,55 @@ class Service:
         self._speech_wake.set()
         self._send_wake.set()
 
-    def _answer(self, message: Incoming) -> tuple[NewItem | None, Reply | None]:
+    def _pressed(self, update_id: int, press: Press) -> None:
+        button = _BUTTON.match(press.data)
+        if button is None:  # the label that replaced the buttons
+            self.store.accept(update_id)
+            notice = ""
+        else:
+            item_id = button.group(2)
+            outcome = self.store.decide(update_id, item_id, button.group(1) == "ok", lambda outcome: Reply(
+                messages.DECISIONS[outcome][0], press.message_id, "mark"))
+            self.log(f"{item_id}: button, {outcome}")
+            notice = messages.DECISIONS[outcome][1]
+            self._send_wake.set()
+        try:
+            self.telegram.answer_button(press.query_id, notice)
+        except TelegramError as error:  # the decision is saved, and the label under the message will show it
+            self._note(error.code)
+
+    def _answer(self, message: Incoming) -> tuple[NewItem | None, list[Reply]]:
         """What to queue and what to say at once. A recording gets its answer after the transcription."""
 
-        def reply(text: str) -> Reply:
-            return Reply(text, message.message_id)
+        def reply(text: str) -> list[Reply]:
+            return [Reply(text, message.message_id)]
 
         if message.file_id is not None:
             if message.duration > self.settings.max_voice_seconds:
                 return None, reply(messages.too_long(self.settings.max_voice_seconds))
             if message.file_size > MAX_FILE_BYTES:
                 return None, reply(messages.FILE_TOO_LARGE)
-            return NewItem(message.item_id, message.message_id, message.date, file_id=message.file_id), None
+            return NewItem(message.item_id, message.message_id, message.date, file_id=message.file_id), []
         if message.text is None:
             return None, reply(messages.UNSUPPORTED)
         command = _COMMAND.match(message.text)
         if command:
-            return None, reply(self._command(command.group(1).lower()))
+            name = command.group(1).lower()
+            if name == "review" and (waiting := self.store.undecided()):
+                return None, [Reply(messages.review(item.text or "", self.settings.preview_chars), item.message_id,
+                                    item_id=item.id) for item in waiting[:MAX_REVIEW]]
+            return None, reply(self._command(name))
         text = message.text[:MAX_TEXT_CHARS]
-        return NewItem(message.item_id, message.message_id, message.date, text=text), reply(messages.ACCEPTED_TEXT)
+        return (NewItem(message.item_id, message.message_id, message.date, text=text),
+                [Reply(messages.ACCEPTED_TEXT, message.message_id, item_id=message.item_id)])
 
     def _command(self, name: str) -> str:
         if name in ("start", "help"):
             return messages.HELP
         if name == "status":
-            return messages.queue_status(self.store.counts())
+            return messages.queue_status(self.store.counts(), len(self.store.undecided()))
+        if name == "review":
+            return messages.NOTHING_TO_REVIEW
         if name == "retry":
             return messages.retried(self.store.retry())
         return messages.UNKNOWN_COMMAND
@@ -172,8 +227,12 @@ class Service:
         try:
             if reply.kind == "reaction":
                 self.telegram.react(self.chat_id, reply.message_id or 0, reply.text)
+            elif reply.kind == "mark":
+                self.telegram.set_buttons(self.chat_id, reply.message_id or 0, [(reply.text, "-")])
             else:
-                self.telegram.send_message(self.chat_id, reply.text, reply_to=reply.message_id)
+                item = reply.item_id
+                buttons = [(messages.APPROVE, f"ok:{item}"), (messages.DELETE, f"no:{item}")] if item else []
+                self.telegram.send_message(self.chat_id, reply.text, reply_to=reply.message_id, buttons=buttons)
         except TelegramError as error:
             if error.temporary:
                 raise
@@ -212,7 +271,8 @@ class Service:
         except SpeechError as error:
             self._speech_problem(item, attempt, error.code, final=error.final)
         else:
-            reply = Reply(messages.accepted_voice(text, self.settings.preview_chars), item.message_id)
+            reply = Reply(messages.accepted_voice(text, self.settings.preview_chars), item.message_id,
+                          item_id=item.id)
             self.store.transcribed(item.id, text, [reply])
             self.log(f"{item.id}: transcribed, {len(text)} characters in {time.monotonic() - started:.0f} s")
             self._send_wake.set()
@@ -286,7 +346,8 @@ class Service:
         poll = self._last_poll
         return {
             "status": "ok" if all(thread.is_alive() for thread in self._threads) else "broken",
-            "queue": self.store.counts(), "replies_waiting": self.store.replies_waiting(),
+            "queue": self.store.counts(), "undecided": len(self.store.undecided()),
+            "replies_waiting": self.store.replies_waiting(),
             "last_poll_seconds_ago": None if poll is None else max(0, round(self.now() - poll)),
             "last_error": self._last_error,
         }

@@ -9,14 +9,26 @@ MAX_MESSAGE_CHARS = 4096
 _DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2} · ")
 
 HELP = (
-    "Надішліть голосове або текст з ідеєю. Я розпізнаю його й поставлю в чергу, а коли робоча станція "
-    "увімкнена, ідея стане нотаткою в Obsidian.\n\n"
+    "Надішліть голосове або текст з ідеєю. Я покажу, що розпізнав, і спитаю, чи віддавати це на розбір. "
+    "Після вашої згоди, коли робоча станція увімкнена, ідея стане нотаткою в Obsidian.\n\n"
+    "/review — показати те, що чекає на ваше рішення\n"
     "/status — що зараз у черзі\n"
     "/retry — ще раз спробувати те, що не вдалося"
 )
-UNKNOWN_COMMAND = "Такої команди немає. Є /status, /retry і /help."
+UNKNOWN_COMMAND = "Такої команди немає. Є /review, /status, /retry і /help."
 UNSUPPORTED = "Я приймаю лише голосові повідомлення й текст."
-ACCEPTED_TEXT = "Прийняв."
+ACCEPTED_TEXT = "Прийняв. Віддати на розбір?"
+NOTHING_TO_REVIEW = "Нічого не чекає на рішення."
+APPROVE, DELETE = "✅ На розбір", "🗑 Видалити"
+# What a press led to: the label that replaces the buttons, and the notice on the screen.
+DECISIONS = {
+    "approved": ("✅ Віддано на розбір", "Віддано. Нотатка з'явиться, коли робоча станція її запише."),
+    "deleted": ("🗑 Видалено", "Видалено."),
+    "taken": ("✅ Віддано на розбір", "Уже віддано на розбір."),
+    "done": ("✅ Розібрано", "Цю ідею вже розібрано."),
+    "failed": ("⚠️ Не вдалося розібрати", "Розбір не вдався. /retry — спробувати ще раз."),
+    "unknown": ("Немає в черзі", "Цієї ідеї вже немає в черзі."),
+}
 FILE_TOO_LARGE = "Файл завеликий: Telegram віддає ботам не більше 20 МБ. Надішліть коротше голосове."
 
 _SPEECH = {
@@ -33,8 +45,15 @@ def too_long(limit_seconds: int) -> str:
 
 
 def accepted_voice(text: str, preview_chars: int) -> str:
-    preview = text if len(text) <= preview_chars else text[:preview_chars].rsplit(None, 1)[0] + "…"
-    return f"Прийняв. Розпізнав так:\n\n{preview}"
+    return f"Прийняв. Розпізнав так:\n\n{_preview(text, preview_chars)}"
+
+
+def review(text: str, preview_chars: int) -> str:
+    return f"Чекає на ваше рішення:\n\n{_preview(text, preview_chars)}"
+
+
+def _preview(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit].rsplit(None, 1)[0] + "…"
 
 
 def speech_failed(code: str) -> str:
@@ -57,11 +76,13 @@ def written(status: str, notes: Sequence[Mapping[str, Any]]) -> str:
     return text if len(text) <= MAX_MESSAGE_CHARS else text[: MAX_MESSAGE_CHARS - 1] + "…"
 
 
-def queue_status(counts: Mapping[str, int]) -> str:
-    waiting = counts["transcribed"] + counts["sent"]
-    if not (counts["received"] or waiting or counts["failed"]):
+def queue_status(counts: Mapping[str, int], undecided: int) -> str:
+    waiting = counts["transcribed"] + counts["sent"] - undecided
+    if not (counts["received"] or undecided or waiting or counts["failed"]):
         return "Черга порожня."
     lines = [f"Розпізнаю: {counts['received']}", f"Чекають на запис в Obsidian: {waiting}"]
+    if undecided:
+        lines.insert(1, f"Чекають на ваше рішення: {undecided}. /review — показати")
     if counts["failed"]:
         lines.append(f"Не вдалося: {counts['failed']}. /retry — спробувати ще раз")
     return "\n".join(lines)

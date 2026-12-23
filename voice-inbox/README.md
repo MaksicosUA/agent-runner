@@ -1,6 +1,6 @@
 # voice-inbox
 
-A small service for a machine that is always on. It takes voice messages and texts from a private Telegram bot, transcribes the voice on the CPU and keeps everything in a queue until [agent-runner](../README.md) can turn it into notes. The workstation with the language model may be off meanwhile.
+A small service for a machine that is always on. It takes voice messages and texts from a private Telegram bot, transcribes the voice on the CPU and keeps everything in a queue. You decide with a button which texts go on, and [agent-runner](../README.md) turns those into notes. The workstation with the language model may be off meanwhile.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/assets/voice-dark.svg">
@@ -12,6 +12,7 @@ voice-inbox is the upper row. The n8n workflow that links the two rows is the ne
 ## What it takes care of
 
 - **One owner.** Only the chat paired with a one-time code gets an answer. Everyone else is ignored in silence.
+- **You decide.** The bot shows what it heard with two buttons, send on or delete. Without a press a text just waits, and no model ever sees it.
 - **Nothing is lost.** Telegram may forget a message only after it is saved here. Every step is one SQLite transaction, replies included, so a power cut at any point costs nothing.
 - **Nothing is doubled.** The same message, a repeated report or a restart does not make a second idea.
 - **The speech model lives only as long as a recording.** It runs in a child process, gives its memory back and cannot take the service down.
@@ -58,13 +59,13 @@ loginctl enable-linger   # keeps it running while nobody is logged in
 | `retry [ID]`, `drop ID` | Try failed ideas again; delete an idea that waits, failed or is finished |
 | `transcribe FILE` | Print the text of a recording, nothing is queued |
 
-In the chat: `/status`, `/retry`, `/help`.
+In the chat: `/review` shows again what waits for your decision; also `/status`, `/retry`, `/help`.
 
 ## Local API
 
 | Request | Body | Meaning |
 |---|---|---|
-| `GET /pending` | | Up to 10 texts for the runner, oldest first |
+| `GET /pending` | | Up to 10 approved texts for the runner, oldest first |
 | `POST /items/{id}/sent` | `run_id` | The runner took the text |
 | `POST /items/{id}/done` | `run_id`, `status`, `notes` | The notes exist; the bot names them |
 | `POST /items/{id}/failed` | `run_id`, `code` | The run failed; the text is queued again after 15 minutes, then after an hour, then the user is told |

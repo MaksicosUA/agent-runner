@@ -9,6 +9,7 @@ from tests.fakes import OWNER, START, STRANGER, LostStderr, ServiceCase, wait_un
 from voice_inbox import journal, messages
 from voice_inbox.service import OUTAGE_PAUSE, RUN_PAUSES, SPEECH_PAUSES
 from voice_inbox.speech import SpeechError, SpeechStopped
+from voice_inbox.store import WrongState
 from voice_inbox.telegram import MAX_FILE_BYTES, TelegramError
 
 
@@ -129,7 +130,7 @@ class RepeatTests(ServiceCase):
         self.telegram.message(text="друга")
         self.poll()
         self.poll()
-        self.assertEqual([item.text for item in self.pending()], ["перша", "друга"])
+        self.assertEqual([item.text for item in self.store.undecided()], ["перша", "друга"])
         self.assertEqual(self.telegram.offsets, [None, 501, None, 8])
 
     def test_restart_between_all_steps(self):
@@ -141,6 +142,8 @@ class RepeatTests(ServiceCase):
         self.assertEqual(item.state, "transcribed")
         self.assertEqual(len(self.telegram.sent), 1)
         self.assertEqual(len(self.recognizer.calls), 1)
+        self.approve()
+        self.restart()
         self.store.sent(item.id, "r-1")
         self.restart()
         self.assertEqual([(i.state, i.run_id) for i in self.pending()], [("sent", "r-1")])
@@ -267,7 +270,7 @@ class SpeechTests(ServiceCase):
         self.poll()
         self.recognizer.answers = [SpeechError("speech_failed"), "друга"]
         self.speak()
-        self.assertEqual([item.text for item in self.pending()], ["друга"])
+        self.assertEqual([item.text for item in self.store.undecided()], ["друга"])
 
 
 class ReplyTests(ServiceCase):
@@ -306,7 +309,127 @@ class ReplyTests(ServiceCase):
         self.telegram.message(text="/status")
         self.poll()
         self.send()
+        self.assertEqual(self.telegram.texts[-1], "Розпізнаю: 1\nЧекають на ваше рішення: 1. /review — показати\n"
+                                                  "Чекають на запис в Obsidian: 0")
+        self.approve()
+        self.telegram.message(text="/status")
+        self.poll()
+        self.send()
         self.assertEqual(self.telegram.texts[-1], "Розпізнаю: 1\nЧекають на запис в Obsidian: 1")
+
+
+class DecisionTests(ServiceCase):
+    """Nothing reaches the model before the owner says so."""
+
+    def setUp(self):
+        super().setUp()
+        self.telegram.message(text="добра ідея")
+        self.telegram.voice()
+        self.everything()
+        self.first, self.second = (item.id for item in self.store.undecided())
+
+    def test_both_kinds_ask_and_wait(self):
+        self.assertEqual(self.telegram.buttons, [
+            (9001, [(messages.APPROVE, f"ok:{self.first}"), (messages.DELETE, f"no:{self.first}")]),
+            (9002, [(messages.APPROVE, f"ok:{self.second}"), (messages.DELETE, f"no:{self.second}")])])
+        self.clock.time += 30 * 86400
+        self.service.cleanup()
+        self.assertEqual(self.pending(), [])
+        self.assertEqual(len(self.store.undecided()), 2, "no decision is not a decision")
+        with self.assertRaises(WrongState):
+            self.store.sent(self.first, "r-1")
+
+    def test_approve_one_and_delete_the_other(self):
+        self.telegram.press(f"ok:{self.first}", message_id=9001)
+        self.telegram.press(f"no:{self.second}", message_id=9002)
+        self.poll()
+        self.send()
+        self.assertEqual([item.id for item in self.pending()], [self.first])
+        self.assertEqual(self.store.ids(), {self.first})
+        self.assertEqual(self.telegram.marks, [(OWNER, 9001, "✅ Віддано на розбір"), (OWNER, 9002, "🗑 Видалено")])
+        self.assertEqual([text for _, text in self.telegram.notices],
+                         [messages.DECISIONS["approved"][1], messages.DECISIONS["deleted"][1]])
+        self.assertEqual(self.poll(), 0, "a press is confirmed like a message")
+        self.service.cleanup()
+        self.assertEqual(list(self.audio.iterdir()), [], "the recording goes too")
+
+    def test_a_late_press_changes_nothing_and_says_why(self):
+        def outcome(action="no"):
+            self.telegram.press(f"{action}:{self.first}")
+            self.poll()
+            return self.telegram.notices[-1][1]
+
+        self.telegram.press(f"ok:{self.first}")
+        self.assertEqual(outcome(), messages.DECISIONS["taken"][1], "a run may have it already")
+        self.store.sent(self.first, "r-1")
+        self.assertEqual(outcome(), messages.DECISIONS["taken"][1])
+        self.service.done(self.first, "r-1", "succeeded", [{"path": "a.md"}])
+        self.assertEqual(outcome("ok"), messages.DECISIONS["done"][1])
+        self.store._set(self.first, state="failed")
+        self.assertEqual(outcome(), messages.DECISIONS["failed"][1])
+        self.store.drop(self.first)
+        self.assertEqual(outcome("ok"), messages.DECISIONS["unknown"][1])
+        self.assertEqual(self.store.ids(), {self.second})
+
+    def test_only_the_owner_can_press(self):
+        for who in ({"sender": STRANGER}, {"sender": STRANGER, "chat": OWNER}, {"chat": STRANGER}, {"chat": -5, "chat_type": "group"},
+                    {"chat_type": "channel"}):
+            self.telegram.press(f"no:{self.first}", **who)
+        self.telegram.update(callback_query={"id": "q", "from": {"id": OWNER}, "data": f"no:{self.first}"})
+        self.telegram.update(callback_query="не об'єкт")
+        self.poll()
+        self.assertEqual((len(self.store.undecided()), self.telegram.notices, self.pending()), (2, [], []))
+
+    def test_foreign_data_and_the_label_itself_do_nothing(self):
+        for data in ("-", "", f"ok:{self.first} ", f"maybe:{self.first}", "ok:tg-1", "no:' OR 1=1"):
+            self.telegram.press(data)
+        self.poll()
+        self.assertEqual([text for _, text in self.telegram.notices], [""] * 6)
+        self.assertEqual((len(self.store.undecided()), self.store.replies_waiting()), (2, 0))
+
+    def test_a_decision_survives_a_lost_connection_and_a_restart(self):
+        self.telegram.fail["answer_button"] = [TelegramError("network")]
+        self.telegram.press(f"ok:{self.first}", message_id=9001)
+        self.poll()
+        self.telegram.fail["set_buttons"] = [TelegramError("network")]
+        with self.assertRaises(TelegramError):
+            self.service.send_once()
+        self.restart()
+        self.send()
+        self.assertEqual([item.id for item in self.pending()], [self.first])
+        self.assertEqual(self.telegram.marks, [(OWNER, 9001, "✅ Віддано на розбір")])
+
+    def test_a_decision_and_its_confirmation_are_saved_together(self):
+        update = self.telegram.press(f"ok:{self.first}")
+        with mock.patch.object(self.store, "_move_past", side_effect=sqlite3.OperationalError):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.poll()
+        self.assertEqual((self.pending(), self.store.replies_waiting(), self.telegram.notices), ([], 0, []))
+        self.poll()
+        self.assertEqual(self.store.offset(), update["update_id"] + 1)
+        self.assertEqual([item.id for item in self.pending()], [self.first])
+
+    def test_review_shows_what_waits(self):
+        self.telegram.buttons.clear()
+        self.telegram.message(text="/status")
+        self.telegram.message(text="/review")
+        self.poll()
+        self.send()
+        self.assertIn("рішення: 2", self.telegram.texts[-3])
+        self.assertEqual(self.telegram.sent[-2:], [
+            (OWNER, "Чекає на ваше рішення:\n\nдобра ідея", 1),
+            (OWNER, "Чекає на ваше рішення:\n\nрозпізнаний текст", 2)])
+        self.assertEqual([buttons[0][1] for _, buttons in self.telegram.buttons], [f"ok:{self.first}", f"ok:{self.second}"])
+        self.approve()
+        self.telegram.message(text="/review")
+        self.poll()
+        self.send()
+        self.assertEqual(self.telegram.texts[-1], messages.NOTHING_TO_REVIEW)
+
+    def test_the_log_names_the_decision_and_no_text(self):
+        self.approve()
+        self.assertIn(f"{self.first}: button, approved", self.log)
+        self.assertNotIn("ідея", "\n".join(self.log))
 
 
 class RunnerTests(ServiceCase):
@@ -314,6 +437,8 @@ class RunnerTests(ServiceCase):
         super().setUp()
         self.telegram.message(text="ідея")
         self.everything()
+        self.approve()
+        self.send()
         self.id = self.only().id
         self.telegram.sent.clear()
 
@@ -358,6 +483,7 @@ class CleanupTests(ServiceCase):
             self.telegram.voice(name)
         self.poll()
         self.speak()
+        self.approve()
         done, failed, waiting = (item.id for item in self.pending())
         self.store.sent(done, "r-1")
         self.service.done(done, "r-1", "succeeded", [{"path": "a.md"}])

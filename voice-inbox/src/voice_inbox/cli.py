@@ -23,7 +23,7 @@ from .config import (
 )
 from .service import Service
 from .speech import ChildRecognizer, SpeechError
-from .store import Store, UnknownItem, WrongState
+from .store import Item, Store, UnknownItem, WrongState
 from .telegram import Telegram, TelegramError
 
 PAIR_SECONDS = 600
@@ -207,8 +207,14 @@ def _status(_: argparse.Namespace, paths: Paths) -> int:
         print(" ".join(f"{state}={count}" for state, count in store.counts().items()),
               f"replies={store.replies_waiting()}")
         for item in store.droppable():
-            print(f"{item.id} {item.source} {item.error if item.state == 'failed' else 'waiting'}")
+            print(f"{item.id} {item.source} {_why(item)}")
     return 0
+
+
+def _why(item: Item) -> str:
+    if item.state == "failed":
+        return item.error or "failed"
+    return "waiting for the runner" if item.approved else "waiting for your decision"
 
 
 def _retry(args: argparse.Namespace, paths: Paths) -> int:

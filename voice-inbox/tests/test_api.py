@@ -23,6 +23,8 @@ class ApiTests(ServiceCase):
         self.telegram.message(text="перша ідея")
         self.telegram.voice()
         self.everything()
+        self.approve()
+        self.send()
         self.telegram.sent.clear()
         self.first, self.second = f"tg-{START + 1}-1", f"tg-{START + 2}-2"
 

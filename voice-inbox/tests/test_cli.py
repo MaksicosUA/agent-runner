@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -19,11 +20,39 @@ from tests.fakes import OWNER, START, STRANGER, FakeTelegram, wait_until
 from tests.test_speech import write_ogg
 from voice_inbox import cli
 from voice_inbox.config import ConfigError, default_paths, read_api_token, read_bot_token, read_chat_id, write_private
-from voice_inbox.store import NewItem, Store
+from voice_inbox.store import NewItem, Reply, Store
 from voice_inbox.telegram import TelegramError
 
 HERE = Path(__file__).resolve().parent
 TOKEN = "123456789:" + "S" * 35
+
+
+FORMAT_1 = """
+CREATE TABLE items (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    message_id INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('voice', 'text')),
+    state TEXT NOT NULL CHECK (state IN ('received', 'transcribed', 'sent', 'done', 'failed')),
+    received_at INTEGER NOT NULL,
+    file_id TEXT,
+    text TEXT,
+    run_id TEXT,
+    speech_attempts INTEGER NOT NULL DEFAULT 0,
+    run_attempts INTEGER NOT NULL DEFAULT 0,
+    not_before REAL NOT NULL DEFAULT 0,
+    error TEXT,
+    done_at REAL
+);
+CREATE TABLE outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('message', 'reaction')),
+    message_id INTEGER,
+    text TEXT NOT NULL
+);
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+PRAGMA user_version = 1;
+"""
 
 
 class CliCase(unittest.TestCase):
@@ -129,7 +158,7 @@ class QueueTests(CliCase):
         self.assertEqual(code, 0)
         self.assertEqual(shown.splitlines(), [
             "received=0 transcribed=1 sent=0 done=0 failed=1 replies=0", "tg-1-1 voice speech_failed",
-            "tg-1-2 text waiting"])
+            "tg-1-2 text waiting for your decision"])
 
     def test_retry_and_drop(self):
         self.assertEqual(self.run_cli("drop", "tg-9-9")[0], 2)
@@ -144,12 +173,36 @@ class QueueTests(CliCase):
 
     def test_an_idea_somebody_works_on_cannot_be_deleted(self):
         store = Store(self.paths.database)
+        store._set("tg-1-2", approved=1)
+        self.assertIn("tg-1-2 text waiting for the runner", self.run_cli("status")[1])
         store.sent("tg-1-2", "r-1")
         store.accept(3, NewItem("tg-1-3", 3, START, file_id="g"))
         store.close()
         for item_id in ("tg-1-2", "tg-1-3"):
             self.assertEqual(self.run_cli("drop", item_id)[0], 2, item_id)
         self.assertNotIn("waiting", self.run_cli("status")[1])
+
+    def test_the_queue_of_the_version_without_buttons_is_taken_over(self):
+        old = self.folder / "old.sqlite3"
+        database = sqlite3.connect(old)
+        database.executescript(FORMAT_1)
+        for number, (state, run) in enumerate((("transcribed", None), ("transcribed", "r-1"), ("sent", "r-2"),
+                                               ("done", "r-3"), ("received", None)), 1):
+            database.execute("INSERT INTO items (id, message_id, source, state, received_at, text, run_id) "
+                             "VALUES (?, ?, 'text', ?, 1, 'думка', ?)", (f"tg-1-{number}", number, state, run))
+        database.execute("INSERT INTO outbox (kind, message_id, text) VALUES ('message', 1, 'стара відповідь')")
+        database.commit()
+        database.close()
+        for _ in range(2):  # the second start finds the new format
+            store = Store(old)
+            self.assertEqual([item.id for item in store.undecided()], ["tg-1-1"])
+            self.assertEqual([item.id for item in store.pending(9, 10)], ["tg-1-2", "tg-1-3"])
+            self.assertEqual(store.next_reply(), Reply("стара відповідь", 1, seq=1))
+            self.assertEqual(len(store.ids()), 5)
+            store.close()
+        store = Store(old)
+        store.accept(5, None, [Reply("нова", 2, "mark")])
+        store.close()
 
     def test_an_unknown_queue_format_is_refused(self):
         store = Store(self.paths.database)
@@ -225,7 +278,14 @@ class ProcessTests(unittest.TestCase):
                 elif method == "getFile":
                     result = {"file_path": f"voice/{body['file_id']}"}
                 elif method == "sendMessage":
-                    telegram.send_message(body["chat_id"], body["text"])
+                    telegram.send_message(body["chat_id"], body["text"], buttons=[
+                        (button["text"], button["callback_data"])
+                        for button in body.get("reply_markup", {}).get("inline_keyboard", [[]])[0]])
+                elif method == "answerCallbackQuery":
+                    telegram.answer_button(body["callback_query_id"], body["text"])
+                elif method == "editMessageReplyMarkup":
+                    telegram.set_buttons(body["chat_id"], body["message_id"], [
+                        (button["text"], button["callback_data"]) for button in body["reply_markup"]["inline_keyboard"][0]])
                 elif method == "setMessageReaction":
                     telegram.react(body["chat_id"], body["message_id"], body["reaction"][0]["emoji"])
                 self.answer(json.dumps({"ok": True, "result": result}).encode())
@@ -307,6 +367,9 @@ class ProcessTests(unittest.TestCase):
         process = self.start("echo")
         self.assertTrue(wait_until(lambda: self.telegram.sent, 15))
         self.assertEqual(self.telegram.texts, ["Прийняв. Розпізнав так:\n\n1.0 s, 2 threads, None"])
+        self.assertEqual(self.ask("GET", "/pending")["items"], [])
+        self.telegram.press(self.telegram.buttons[0][1][0][1])
+        self.assertTrue(wait_until(lambda: self.telegram.marks))
         (item,) = self.ask("GET", "/pending")["items"]
         self.ask("POST", f"/items/{item['id']}/sent", {"run_id": "r-1"})
         self.ask("POST", f"/items/{item['id']}/done",

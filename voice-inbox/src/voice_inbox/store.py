@@ -2,14 +2,16 @@
 
 Every step is one transaction, written before the next action starts:
 
-    received -> transcribed -> sent -> done
-        \\____________\\__________\\____-> failed (kept until the user decides)
+    received -> transcribed -> (approved by the user) -> sent -> done
+        \\____________\\______________________________\\___-> failed (kept until the user decides)
+
+A text goes to the runner only after the user pressed a button for it. Until then it just waits.
 
 The replies of the bot are rows too. An idea and the reply about it are saved together, so a lost connection
 delays a reply and never drops it.
 """
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +19,7 @@ import sqlite3
 import threading
 from typing import Any, Literal
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE items (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -33,15 +35,32 @@ CREATE TABLE items (
     run_attempts INTEGER NOT NULL DEFAULT 0,
     not_before REAL NOT NULL DEFAULT 0,
     error TEXT,
-    done_at REAL
+    done_at REAL,
+    approved INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE outbox (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL CHECK (kind IN ('message', 'reaction')),
+    kind TEXT NOT NULL CHECK (kind IN ('message', 'reaction', 'mark')),
     message_id INTEGER,
-    text TEXT NOT NULL
+    text TEXT NOT NULL,
+    item_id TEXT
 );
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+# Format 1 had no approval: what a run has had before stays approved, everything else waits for the user.
+UPGRADE = """
+ALTER TABLE items ADD COLUMN approved INTEGER NOT NULL DEFAULT 0;
+UPDATE items SET approved = 1 WHERE run_id IS NOT NULL OR run_attempts > 0;
+ALTER TABLE outbox RENAME TO outbox_1;
+CREATE TABLE outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('message', 'reaction', 'mark')),
+    message_id INTEGER,
+    text TEXT NOT NULL,
+    item_id TEXT
+);
+INSERT INTO outbox (seq, kind, message_id, text) SELECT seq, kind, message_id, text FROM outbox_1;
+DROP TABLE outbox_1;
 """
 STATES = ("received", "transcribed", "sent", "done", "failed")
 
@@ -74,20 +93,23 @@ class Item:
     speech_attempts: int
     run_attempts: int
     error: str | None
+    approved: int
 
 
 @dataclass(frozen=True, slots=True)
 class Reply:
-    """What the bot sends: a message, or a reaction (`text` is the emoji) to `message_id`."""
+    """What the bot sends: a message, a reaction (`text` is the emoji) to `message_id`, or a mark: `text` replaces
+    the buttons under `message_id`. A message with an `item_id` asks what to do with that idea."""
 
     text: str
     message_id: int | None = None
-    kind: Literal["message", "reaction"] = "message"
+    kind: Literal["message", "reaction", "mark"] = "message"
+    item_id: str | None = None
     seq: int = 0
 
 
 _COLUMNS = ("id, message_id, source, state, received_at, file_id, text, run_id, speech_attempts, run_attempts, "
-            "error")
+            "error, approved")
 
 
 class WrongState(Exception):
@@ -110,8 +132,8 @@ class Store:
         self._db.execute("PRAGMA secure_delete = ON")  # deleted texts are overwritten, not just unlinked
         with self._write():
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                for statement in SCHEMA.split(";"):
+            if version in (0, 1):
+                for statement in (UPGRADE if version else SCHEMA).split(";"):
                     if statement.strip():
                         self._db.execute(statement)
                 self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -159,10 +181,38 @@ class Store:
                 ).rowcount == 1
             if new:
                 self._add_replies(replies)
-            self._db.execute(
-                "INSERT INTO meta (key, value) VALUES ('offset', ?) "
-                "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (str(update_id + 1),))
+            self._move_past(update_id)
             return new
+
+    def decide(self, update_id: int, item_id: str, approve: bool, reply: Callable[[str], Reply]) -> str:
+        """Save what the user pressed: `approved`, `deleted`, or why nothing changed. `reply` gets that word."""
+        with self._write():
+            item = self._one("id = ?", (item_id,))
+            if item is None:
+                outcome = "unknown"
+            elif item.state in ("done", "failed"):
+                outcome = item.state
+            elif item.state != "transcribed" or item.approved:
+                outcome = "taken"  # a run may have the text already, so it is too late to delete it
+            elif approve:
+                self._set(item_id, approved=1)
+                outcome = "approved"
+            else:
+                self._db.execute("DELETE FROM items WHERE id = ?", (item_id,))
+                outcome = "deleted"
+            self._add_replies([reply(outcome)])
+            self._move_past(update_id)
+            return outcome
+
+    def undecided(self) -> list[Item]:
+        """Texts that wait for the user, oldest first."""
+        rows = self._rows(f"SELECT {_COLUMNS} FROM items WHERE state = 'transcribed' AND NOT approved ORDER BY seq")
+        return [Item(*row) for row in rows]
+
+    def _move_past(self, update_id: int) -> None:
+        self._db.execute(
+            "INSERT INTO meta (key, value) VALUES ('offset', ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (str(update_id + 1),))
 
     def confirmed(self) -> None:
         """Telegram took the offset and has nothing newer. Without one it returns the oldest unread message,
@@ -171,7 +221,7 @@ class Store:
             self._db.execute("DELETE FROM meta WHERE key = 'offset'")
 
     def next_reply(self) -> Reply | None:
-        rows = self._rows("SELECT text, message_id, kind, seq FROM outbox ORDER BY seq LIMIT 1")
+        rows = self._rows("SELECT text, message_id, kind, item_id, seq FROM outbox ORDER BY seq LIMIT 1")
         return Reply(*rows[0]) if rows else None
 
     def drop_reply(self, seq: int) -> None:
@@ -179,8 +229,8 @@ class Store:
             self._db.execute("DELETE FROM outbox WHERE seq = ?", (seq,))
 
     def _add_replies(self, replies: Sequence[Reply]) -> None:
-        self._db.executemany("INSERT INTO outbox (kind, message_id, text) VALUES (?, ?, ?)",
-                             [(reply.kind, reply.message_id, reply.text) for reply in replies])
+        self._db.executemany("INSERT INTO outbox (kind, message_id, text, item_id) VALUES (?, ?, ?, ?)",
+                             [(reply.kind, reply.message_id, reply.text, reply.item_id) for reply in replies])
 
     # --- speech ---------------------------------------------------------------------------------------
 
@@ -208,10 +258,10 @@ class Store:
     # --- the runner -----------------------------------------------------------------------------------
 
     def pending(self, now: float, limit: int) -> list[Item]:
-        """Texts for the runner, oldest first: new ones that are due and those a run already has."""
+        """Texts for the runner, oldest first: approved ones that are due and those a run already has."""
         rows = self._rows(
-            f"SELECT {_COLUMNS} FROM items WHERE state = 'sent' OR (state = 'transcribed' AND not_before <= ?) "
-            "ORDER BY seq LIMIT ?", (now, limit))
+            f"SELECT {_COLUMNS} FROM items WHERE state = 'sent' "
+            "OR (state = 'transcribed' AND approved AND not_before <= ?) ORDER BY seq LIMIT ?", (now, limit))
         return [Item(*row) for row in rows]
 
     def sent(self, item_id: str, run_id: str) -> None:
@@ -219,7 +269,7 @@ class Store:
             item = self._need(item_id)
             if item.state == "sent" and item.run_id == run_id:
                 return
-            if item.state != "transcribed":
+            if item.state != "transcribed" or not item.approved:
                 raise WrongState
             self._set(item_id, state="sent", run_id=run_id, run_attempts=item.run_attempts + 1)
 

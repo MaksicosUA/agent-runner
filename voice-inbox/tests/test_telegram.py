@@ -61,13 +61,14 @@ class TelegramTests(unittest.TestCase):
         self.assertNotIn("S" * 10, shown)
         return raised.exception
 
-    def test_get_updates_asks_for_messages_only(self):
+    def test_get_updates_asks_for_messages_and_buttons_only(self):
         self.reply = (200, {"ok": True, "result": [{"update_id": 1}, "junk"]})
         self.assertEqual(self.bot.get_updates(None, timeout=0), [{"update_id": 1}])
         self.bot.get_updates(7, timeout=3)
         first, second = (body for _, body in self.requests)
         self.assertNotIn("offset", first)
-        self.assertEqual((second["offset"], second["timeout"], second["allowed_updates"]), (7, 3, ["message"]))
+        self.assertEqual((second["offset"], second["timeout"], second["allowed_updates"]),
+                         (7, 3, ["message", "callback_query"]))
 
     def test_messages_are_plain_text(self):
         self.bot.send_message(1001, "<b>[x](y)</b>", reply_to=5)
@@ -76,8 +77,20 @@ class TelegramTests(unittest.TestCase):
         self.assertEqual((body["chat_id"], body["text"]), (1001, "<b>[x](y)</b>"))
         self.assertNotIn("parse_mode", body)
         self.assertEqual(body["reply_parameters"], {"message_id": 5, "allow_sending_without_reply": True})
+        self.assertNotIn("reply_markup", body)
         self.bot.react(1001, 5, "👀")
         self.assertEqual(self.requests[1][1]["reaction"], [{"type": "emoji", "emoji": "👀"}])
+
+    def test_buttons(self):
+        self.bot.send_message(1001, "текст", buttons=[("Так", "ok:tg-1-2"), ("Ні", "no:tg-1-2")])
+        self.bot.set_buttons(1001, 7, [("Готово", "-")])
+        self.bot.answer_button("q-1", "Віддано")
+        sent, marked, answered = self.requests
+        self.assertEqual(sent[1]["reply_markup"], {"inline_keyboard": [[
+            {"text": "Так", "callback_data": "ok:tg-1-2"}, {"text": "Ні", "callback_data": "no:tg-1-2"}]]})
+        self.assertEqual(marked, (f"/bot{TOKEN}/editMessageReplyMarkup", {
+            "chat_id": 1001, "message_id": 7, "reply_markup": {"inline_keyboard": [[{"text": "Готово", "callback_data": "-"}]]}}))
+        self.assertEqual(answered, (f"/bot{TOKEN}/answerCallbackQuery", {"callback_query_id": "q-1", "text": "Віддано"}))
 
     def test_every_answer_has_a_kind_and_hides_the_token(self):
         for status, reply, kind, temporary in (

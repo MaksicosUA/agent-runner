@@ -1,4 +1,4 @@
-"""The five Bot API methods the service needs, over the standard library.
+"""The few Bot API methods the service needs, over the standard library.
 
 The bot token is part of every request path, so an exception of the HTTP layer must never travel further:
 each one becomes a `TelegramError` that carries a fixed kind and nothing else.
@@ -63,7 +63,7 @@ class Telegram:
 
     def get_updates(self, offset: int | None, *, timeout: int) -> list[dict[str, Any]]:
         """Wait up to `timeout` seconds for new messages. Asking with an offset confirms all earlier ones."""
-        body: dict[str, Any] = {"timeout": timeout, "allowed_updates": ["message"], "limit": 100}
+        body: dict[str, Any] = {"timeout": timeout, "allowed_updates": ["message", "callback_query"], "limit": 100}
         if offset is not None:
             body["offset"] = offset
         result = self._call("getUpdates", body, timeout=timeout + 15)
@@ -71,12 +71,24 @@ class Telegram:
             raise TelegramError("server")
         return [update for update in result if isinstance(update, dict)]
 
-    def send_message(self, chat_id: int, text: str, *, reply_to: int | None = None) -> None:
-        """Plain text: no parse mode, so nothing in a transcript can act as markup."""
+    def send_message(self, chat_id: int, text: str, *, reply_to: int | None = None,
+                     buttons: Sequence[tuple[str, str]] = ()) -> None:
+        """Plain text: no parse mode, so nothing in a transcript can act as markup. `buttons` are label and data."""
         body: dict[str, Any] = {"chat_id": chat_id, "text": text, "link_preview_options": {"is_disabled": True}}
         if reply_to is not None:
             body["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+        if buttons:
+            body["reply_markup"] = _keyboard(buttons)
         self._call("sendMessage", body)
+
+    def set_buttons(self, chat_id: int, message_id: int, buttons: Sequence[tuple[str, str]]) -> None:
+        """Replace the buttons under a message of the bot."""
+        self._call("editMessageReplyMarkup", {
+            "chat_id": chat_id, "message_id": message_id, "reply_markup": _keyboard(buttons)})
+
+    def answer_button(self, query_id: str, text: str) -> None:
+        """The short notice after a press. Without it the button of the app keeps spinning."""
+        self._call("answerCallbackQuery", {"callback_query_id": query_id, "text": text}, timeout=10)
 
     def react(self, chat_id: int, message_id: int, emoji: str) -> None:
         self._call("setMessageReaction", {
@@ -156,6 +168,10 @@ class Telegram:
         if status == 200 and isinstance(reply, dict) and reply.get("ok") is True:
             return reply.get("result")
         raise _status_error(status, reply)
+
+
+def _keyboard(buttons: Sequence[tuple[str, str]]) -> dict[str, Any]:
+    return {"inline_keyboard": [[{"text": label, "callback_data": data} for label, data in buttons]]}
 
 
 class _DiskError(OSError):

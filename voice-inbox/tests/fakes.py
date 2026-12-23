@@ -25,10 +25,14 @@ class FakeTelegram:
         self.next_message = 1
         self.sent = []
         self.reactions = []
+        self.buttons = []  # (id of the bot's message, labels and data)
+        self.marks = []
+        self.notices = []
         self.files = {}
         self.downloads = []
         self.offsets = []
-        self.fail = {"get_updates": [], "send_message": [], "react": [], "download": []}
+        self.fail = {"get_updates": [], "send_message": [], "react": [], "download": [], "set_buttons": [],
+                     "answer_button": []}
 
     def _maybe_fail(self, name):
         if self.fail[name]:
@@ -57,9 +61,25 @@ class FakeTelegram:
             self.updates = [update for update in self.updates if update["update_id"] >= offset]
         return list(self.updates)
 
-    def send_message(self, chat_id, text, *, reply_to=None):
+    def send_message(self, chat_id, text, *, reply_to=None, buttons=()):
         self._maybe_fail("send_message")
         self.sent.append((chat_id, text, reply_to))
+        if buttons:
+            self.buttons.append((9000 + len(self.sent), list(buttons)))
+
+    def set_buttons(self, chat_id, message_id, buttons):
+        self._maybe_fail("set_buttons")
+        self.marks.append((chat_id, message_id, buttons[0][0]))
+
+    def answer_button(self, query_id, text):
+        self._maybe_fail("answer_button")
+        self.notices.append((query_id, text))
+
+    def press(self, data, *, message_id=9001, sender=OWNER, chat=None, chat_type="private"):
+        return self.update(callback_query={
+            "id": f"q-{self.next_update}", "from": {"id": sender}, "data": data,
+            "message": {"message_id": message_id, "date": 0,
+                        "chat": {"id": sender if chat is None else chat, "type": chat_type}}})
 
     def react(self, chat_id, message_id, emoji):
         self._maybe_fail("react")
@@ -153,6 +173,12 @@ class ServiceCase(unittest.TestCase):
         self.poll()
         self.speak()
         self.send()
+
+    def approve(self):
+        """The owner presses the button under everything that waits for a decision."""
+        for item in self.store.undecided():
+            self.telegram.press(f"ok:{item.id}")
+        self.poll()
 
     def pending(self):
         return self.store.pending(self.clock(), 10)
