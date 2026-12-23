@@ -18,6 +18,8 @@ HELP = (
 UNKNOWN_COMMAND = "Такої команди немає. Є /review, /status, /retry і /help."
 UNSUPPORTED = "Я приймаю лише голосові повідомлення й текст."
 ACCEPTED_TEXT = "Прийняв. Віддати на розбір?"
+NOT_TAKEN = "Не зміг обробити ваше повідомлення й пропустив його. Надішліть ідею ще раз, інакше сформульовану."
+UPGRADED = "Тепер я віддаю на розбір лише те, що ви схвалили. Є ідеї, які чекають на ваше рішення: /review — показати."
 NOTHING_TO_REVIEW = "Нічого не чекає на рішення."
 APPROVE, DELETE = "✅ На розбір", "🗑 Видалити"
 # What a press led to: the label that replaces the buttons, and the notice on the screen.
@@ -53,6 +55,7 @@ def review(text: str, preview_chars: int) -> str:
 
 
 def _preview(text: str, limit: int) -> str:
+    text = text.strip()  # a cut that holds nothing but spaces would have no last word
     return text if len(text) <= limit else text[:limit].rsplit(None, 1)[0] + "…"
 
 

@@ -69,6 +69,8 @@ class FakeTelegram:
 
     def set_buttons(self, chat_id, message_id, buttons):
         self._maybe_fail("set_buttons")
+        if (chat_id, message_id, buttons[0][0]) in self.marks:
+            raise TelegramError("rejected")  # "message is not modified"
         self.marks.append((chat_id, message_id, buttons[0][0]))
 
     def answer_button(self, query_id, text):

@@ -18,7 +18,7 @@ from unittest import mock
 
 from tests.fakes import OWNER, START, STRANGER, FakeTelegram, wait_until
 from tests.test_speech import write_ogg
-from voice_inbox import cli
+from voice_inbox import cli, messages
 from voice_inbox.config import ConfigError, default_paths, read_api_token, read_bot_token, read_chat_id, write_private
 from voice_inbox.store import NewItem, Reply, Store
 from voice_inbox.telegram import TelegramError
@@ -179,7 +179,9 @@ class QueueTests(CliCase):
         store.accept(3, NewItem("tg-1-3", 3, START, file_id="g"))
         store.close()
         for item_id in ("tg-1-2", "tg-1-3"):
-            self.assertEqual(self.run_cli("drop", item_id)[0], 2, item_id)
+            code, shown = self.run_cli("drop", item_id)
+            self.assertEqual(code, 2, item_id)
+            self.assertIn("while it is transcribed or a run has it", shown)
         self.assertNotIn("waiting", self.run_cli("status")[1])
 
     def test_the_queue_of_the_version_without_buttons_is_taken_over(self):
@@ -198,11 +200,25 @@ class QueueTests(CliCase):
             self.assertEqual([item.id for item in store.undecided()], ["tg-1-1"])
             self.assertEqual([item.id for item in store.pending(9, 10)], ["tg-1-2", "tg-1-3"])
             self.assertEqual(store.next_reply(), Reply("стара відповідь", 1, seq=1))
+            self.assertEqual([row[0] for row in store._rows("SELECT text FROM outbox ORDER BY seq")],
+                             ["стара відповідь", messages.UPGRADED], "one reminder, not one per start")
             self.assertEqual(len(store.ids()), 5)
             store.close()
         store = Store(old)
         store.accept(5, None, [Reply("нова", 2, "mark")])
         store.close()
+
+    def test_an_old_queue_without_open_ideas_brings_no_reminder(self):
+        old = self.folder / "old.sqlite3"
+        database = sqlite3.connect(old)
+        database.executescript(FORMAT_1)
+        database.execute("INSERT INTO items (id, message_id, source, state, received_at, text, run_id) "
+                         "VALUES ('tg-1-1', 1, 'text', 'sent', 1, 'думка', 'r-1')")
+        database.commit()
+        database.close()
+        store = Store(old)
+        self.addCleanup(store.close)
+        self.assertEqual(store.replies_waiting(), 0)
 
     def test_an_unknown_queue_format_is_refused(self):
         store = Store(self.paths.database)

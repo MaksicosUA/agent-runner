@@ -66,7 +66,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("voice-inbox: no such idea", file=sys.stderr)
         return 2
     except WrongState:
-        print("voice-inbox: only a failed or finished idea can be deleted", file=sys.stderr)
+        print("voice-inbox: this idea cannot be deleted while it is transcribed or a run has it", file=sys.stderr)
         return 2
 
 

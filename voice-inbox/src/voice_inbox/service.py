@@ -141,11 +141,20 @@ class Service:
                 continue
             try:
                 self._take(update)
-            except (ValueError, TypeError, OverflowError) as error:
-                # One message the queue cannot hold must not block all later ones.
+            except (sqlite3.Error, OSError, MemoryError):
+                raise  # the machine is to blame, not the message: ask for it again
+            except Exception as error:
+                # It would fail the same way every time, and one message must not block all later ones.
                 self._note("bad_update", type(error).__name__)
-                self.store.accept(update["update_id"])
+                self.store.accept(update["update_id"], None, self._apology(update))
         return len(updates)
+
+    def _apology(self, update: Mapping[str, Any]) -> list[Reply]:
+        """Tell the owner about a skipped message; a stranger still gets no answer."""
+        try:
+            return [Reply(messages.NOT_TAKEN)] if read_update(update, self.chat_id) is not None else []
+        except Exception:
+            return []
 
     def _take(self, update: Mapping[str, Any]) -> None:
         press = read_press(update, self.chat_id)
@@ -212,7 +221,7 @@ class Service:
         if name in ("start", "help"):
             return messages.HELP
         if name == "status":
-            return messages.queue_status(self.store.counts(), len(self.store.undecided()))
+            return messages.queue_status(self.store.counts(), self.store.undecided_count())
         if name == "review":
             return messages.NOTHING_TO_REVIEW
         if name == "retry":
@@ -236,7 +245,10 @@ class Service:
         except TelegramError as error:
             if error.temporary:
                 raise
-            self._note(error.code)  # refused for good, such as a reaction to a deleted message
+            if reply.kind == "mark":  # the label is there already after a double press, or the message is gone
+                self.log(f"label not changed, {error.code}")
+            else:
+                self._note(error.code)  # refused for good, such as a reaction to a deleted message
         self.store.drop_reply(reply.seq)
         return True
 
@@ -346,7 +358,7 @@ class Service:
         poll = self._last_poll
         return {
             "status": "ok" if all(thread.is_alive() for thread in self._threads) else "broken",
-            "queue": self.store.counts(), "undecided": len(self.store.undecided()),
+            "queue": self.store.counts(), "undecided": self.store.undecided_count(),
             "replies_waiting": self.store.replies_waiting(),
             "last_poll_seconds_ago": None if poll is None else max(0, round(self.now() - poll)),
             "last_error": self._last_error,

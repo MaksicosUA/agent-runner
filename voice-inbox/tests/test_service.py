@@ -85,6 +85,57 @@ class ReceivingTests(ServiceCase):
         self.everything()
         self.assertEqual(self.only().text, "добра ідея")
         self.assertEqual(self.poll(), 0)
+        self.assertEqual(self.telegram.texts, [messages.UNSUPPORTED, messages.NOT_TAKEN, messages.ACCEPTED_TEXT])
+
+    def test_any_fault_in_one_message_skips_that_message_only(self):
+        real = self.service._answer
+
+        def answer(message):
+            if message.text == "отруйна":
+                raise IndexError("list index out of range")
+            return real(message)
+
+        self.service._answer = answer
+        self.telegram.message(text="отруйна")
+        self.telegram.message(text="отруйна", sender=STRANGER)
+        self.telegram.message(text="наступна")
+        self.everything()
+        self.assertEqual(self.only().text, "наступна")
+        self.assertEqual(self.telegram.texts, [messages.NOT_TAKEN, messages.ACCEPTED_TEXT])
+        self.assertEqual(self.service.health()["last_error"]["code"], "bad_update")
+
+    def test_a_stranger_gets_no_answer_even_when_the_message_breaks_something(self):
+        self.telegram.message(text="чужа", sender=STRANGER)
+        with mock.patch("voice_inbox.service.read_press", side_effect=IndexError):
+            self.everything()
+        self.assertEqual((self.telegram.sent, self.store.ids(), self.poll()), ([], set(), 0))
+
+    def test_a_fault_of_the_machine_skips_nothing(self):
+        for fault in (sqlite3.OperationalError("disk is full"), OSError(28, "no space"), MemoryError()):
+            with self.subTest(type(fault).__name__):
+                self.telegram.message(text=f"ідея {type(fault).__name__}")
+                before, real, faults = len(self.store.ids()), self.store.accept, [fault]
+
+                def accept(*args, real=real, faults=faults):
+                    if faults:
+                        raise faults.pop()  # once: skipping the message would work
+                    return real(*args)
+
+                with mock.patch.object(self.store, "accept", accept), self.assertRaises(type(fault)):
+                    self.poll()
+                self.assertEqual(len(self.store.ids()), before)
+                self.poll()
+                self.assertEqual(len(self.store.ids()), before + 1)
+
+    def test_a_text_that_starts_with_a_page_of_blanks(self):
+        self.telegram.message(text="\u2028" * 600 + "думка")
+        self.everything()
+        self.telegram.message(text="/review")
+        self.telegram.message(text="наступна")
+        self.everything()
+        self.assertEqual(self.telegram.texts[1], "Чекає на ваше рішення:\n\nдумка")
+        self.assertEqual(self.store.undecided_count(), 2)
+        self.assertIsNone(self.service.health()["last_error"])
 
     def test_half_an_emoji_and_nul_do_not_break_the_queue(self):
         self.telegram.message(text="ідея \ud83d\0кінець")
@@ -338,6 +389,27 @@ class DecisionTests(ServiceCase):
         self.assertEqual(len(self.store.undecided()), 2, "no decision is not a decision")
         with self.assertRaises(WrongState):
             self.store.sent(self.first, "r-1")
+        with self.assertRaises(WrongState):
+            self.service.done(self.first, "r-1", "succeeded", [{"path": "a.md"}])
+        self.assertEqual(self.store.undecided_count(), 2)
+
+    def test_a_double_press_is_no_error(self):
+        for _ in range(2):
+            self.telegram.press(f"ok:{self.first}", message_id=9001)
+        self.telegram.press(f"ok:{self.first}", message_id=9005)  # the same idea under a message of /review
+        self.poll()
+        self.send()
+        self.assertEqual([number for _, number, _ in self.telegram.marks], [9001, 9005])
+        self.assertIsNone(self.service.health()["last_error"])
+        self.assertEqual(self.store.replies_waiting(), 0)
+
+    def test_numbers_are_counted_without_reading_the_texts(self):
+        asked = []
+        self.store._db.set_trace_callback(asked.append)
+        self.service.health()
+        self.service._command("status")
+        self.assertTrue(asked)
+        self.assertEqual([sql for sql in asked if "COUNT" not in sql], [])
 
     def test_approve_one_and_delete_the_other(self):
         self.telegram.press(f"ok:{self.first}", message_id=9001)

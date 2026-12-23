@@ -19,6 +19,8 @@ import sqlite3
 import threading
 from typing import Any, Literal
 
+from . import messages
+
 SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE items (
@@ -136,6 +138,8 @@ class Store:
                 for statement in (UPGRADE if version else SCHEMA).split(";"):
                     if statement.strip():
                         self._db.execute(statement)
+                if version and self.undecided_count():  # they were queued before there was a question
+                    self._add_replies([Reply(messages.UPGRADED)])
                 self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             elif version != SCHEMA_VERSION:
                 raise RuntimeError(f"the queue has format {version}, this version reads {SCHEMA_VERSION}")
@@ -209,6 +213,9 @@ class Store:
         rows = self._rows(f"SELECT {_COLUMNS} FROM items WHERE state = 'transcribed' AND NOT approved ORDER BY seq")
         return [Item(*row) for row in rows]
 
+    def undecided_count(self) -> int:
+        return self._rows("SELECT COUNT(*) FROM items WHERE state = 'transcribed' AND NOT approved")[0][0]
+
     def _move_past(self, update_id: int) -> None:
         self._db.execute(
             "INSERT INTO meta (key, value) VALUES ('offset', ?) "
@@ -279,7 +286,8 @@ class Store:
             item = self._need(item_id)
             if item.state == "done" and item.run_id == run_id:
                 return False
-            if item.state != "transcribed" and not (item.state == "sent" and item.run_id == run_id):
+            if not (item.state == "transcribed" and item.approved) and not (
+                    item.state == "sent" and item.run_id == run_id):
                 raise WrongState
             self._set(item_id, state="done", run_id=run_id, error=None, done_at=now)
             self._add_replies(replies)
