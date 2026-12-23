@@ -272,16 +272,18 @@ class Store:
                 f"WHERE {where}state = 'failed'", values).rowcount
 
     def drop(self, item_id: str) -> None:
+        """Not while a recording is being transcribed or a run has the text: they would report to nobody."""
         with self._write():
-            if self._need(item_id).state not in ("failed", "done"):
+            if self._need(item_id).state not in ("transcribed", "failed", "done"):
                 raise WrongState
             self._db.execute("DELETE FROM items WHERE id = ?", (item_id,))
 
     def expired(self, before: float) -> list[str]:
         return [row[0] for row in self._rows("SELECT id FROM items WHERE state = 'done' AND done_at < ?", (before,))]
 
-    def failures(self) -> list[Item]:
-        rows = self._rows(f"SELECT {_COLUMNS} FROM items WHERE state = 'failed' ORDER BY seq")
+    def droppable(self) -> list[Item]:
+        """What the user may want to name in `retry` or `drop`: failed ideas and texts no run has yet."""
+        rows = self._rows(f"SELECT {_COLUMNS} FROM items WHERE state IN ('failed', 'transcribed') ORDER BY seq")
         return [Item(*row) for row in rows]
 
     def counts(self) -> dict[str, int]:

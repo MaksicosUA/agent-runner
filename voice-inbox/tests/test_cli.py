@@ -128,14 +128,28 @@ class QueueTests(CliCase):
         code, shown = self.run_cli("status")
         self.assertEqual(code, 0)
         self.assertEqual(shown.splitlines(), [
-            "received=0 transcribed=1 sent=0 done=0 failed=1 replies=0", "tg-1-1 voice speech_failed"])
+            "received=0 transcribed=1 sent=0 done=0 failed=1 replies=0", "tg-1-1 voice speech_failed",
+            "tg-1-2 text waiting"])
 
     def test_retry_and_drop(self):
-        self.assertEqual(self.run_cli("drop", "tg-1-2")[0], 2, "a waiting idea cannot be deleted")
         self.assertEqual(self.run_cli("drop", "tg-9-9")[0], 2)
         self.assertEqual(self.run_cli("retry", "tg-9-9")[0], 2)
         self.assertEqual(self.run_cli("retry", "tg-1-1"), (0, "1 queued again\n"))
         self.assertEqual(self.run_cli("retry"), (0, "0 queued again\n"))
+
+    def test_a_waiting_text_can_be_deleted(self):
+        self.assertEqual(self.run_cli("drop", "tg-1-2")[0], 0)
+        self.assertEqual(self.run_cli("status")[1].splitlines()[0],
+                         "received=0 transcribed=0 sent=0 done=0 failed=1 replies=0")
+
+    def test_an_idea_somebody_works_on_cannot_be_deleted(self):
+        store = Store(self.paths.database)
+        store.sent("tg-1-2", "r-1")
+        store.accept(3, NewItem("tg-1-3", 3, START, file_id="g"))
+        store.close()
+        for item_id in ("tg-1-2", "tg-1-3"):
+            self.assertEqual(self.run_cli("drop", item_id)[0], 2, item_id)
+        self.assertNotIn("waiting", self.run_cli("status")[1])
 
     def test_an_unknown_queue_format_is_refused(self):
         store = Store(self.paths.database)

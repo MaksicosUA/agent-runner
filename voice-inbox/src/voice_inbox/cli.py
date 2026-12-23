@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("status", help="Show the queue without texts")
     retry = commands.add_parser("retry", help="Try failed ideas again")
     retry.add_argument("id", nargs="?", help="one idea; all failed ones without it")
-    drop = commands.add_parser("drop", help="Delete a failed or finished idea")
+    drop = commands.add_parser("drop", help="Delete a waiting, failed or finished idea")
     drop.add_argument("id")
     return parser
 
@@ -206,8 +206,8 @@ def _status(_: argparse.Namespace, paths: Paths) -> int:
     with _store(paths) as store:
         print(" ".join(f"{state}={count}" for state, count in store.counts().items()),
               f"replies={store.replies_waiting()}")
-        for item in store.failures():
-            print(f"{item.id} {item.source} {item.error}")
+        for item in store.droppable():
+            print(f"{item.id} {item.source} {item.error if item.state == 'failed' else 'waiting'}")
     return 0
 
 

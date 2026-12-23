@@ -54,8 +54,8 @@ loginctl enable-linger   # keeps it running while nobody is logged in
 
 | Command | What it does |
 |---|---|
-| `status` | Numbers of ideas per state and the failed ones, without texts |
-| `retry [ID]`, `drop ID` | Try failed ideas again, delete one |
+| `status` | Numbers of ideas per state, then the ids of waiting and failed ones, without texts |
+| `retry [ID]`, `drop ID` | Try failed ideas again; delete an idea that waits, failed or is finished |
 | `transcribe FILE` | Print the text of a recording, nothing is queued |
 
 In the chat: `/status`, `/retry`, `/help`.
