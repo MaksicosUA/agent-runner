@@ -41,10 +41,10 @@
 <rect x="990.0" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
 <rect x="1006.0" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
 <text x="1022.0" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V5</text>
-<text x="1048.0" y="192" font-size="17" font-weight="650" fill="#1f2328">Reply</text>
-<text x="1006.0" y="224" font-size="14" fill="#59636e">The bot shows the first 500</text>
-<text x="1006.0" y="244" font-size="14" fill="#59636e">characters of what it</text>
-<text x="1006.0" y="264" font-size="14" fill="#59636e">understood.</text>
+<text x="1048.0" y="192" font-size="17" font-weight="650" fill="#1f2328">You decide</text>
+<text x="1006.0" y="224" font-size="14" fill="#59636e">The bot shows the text with</text>
+<text x="1006.0" y="244" font-size="14" fill="#59636e">two buttons: send it on or</text>
+<text x="1006.0" y="264" font-size="14" fill="#59636e">delete it.</text>
 <path d="M212.0,229.0 L243.5,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
 <path d="M459.5,229.0 L491.0,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
 <path d="M707.0,229.0 L738.5,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
@@ -55,6 +55,9 @@
 <path d="M847.5,300 L847.5,321" fill="none" stroke="#e5534b" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ar)"/>
 <rect x="782.3" y="324" width="130.39999999999998" height="30" rx="15" fill="#e5534b1f" stroke="#e5534b"/>
 <text x="847.5" y="344" font-size="13.5" font-weight="600" text-anchor="middle" fill="#e5534b">Failed 3 times</text>
+<path d="M1095.0,300 L1095.0,321" fill="none" stroke="#e5534b" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ar)"/>
+<rect x="1033.6" y="324" width="122.8" height="30" rx="15" fill="#e5534b1f" stroke="#e5534b"/>
+<text x="1095.0" y="344" font-size="13.5" font-weight="600" text-anchor="middle" fill="#e5534b">You delete it</text>
 <rect x="-14" y="386" width="1228" height="456" rx="18" fill="none" stroke="#afb8c1" stroke-dasharray="7 7"/>
 <text x="121.0" y="416" font-size="13" font-weight="700" letter-spacing="1.2" fill="#59636e">AGENT-RUNNER · ON THE WORKSTATION</text>
 <rect x="435.0" y="397" width="373.59999999999997" height="30" rx="15" fill="#8957e51f" stroke="#8957e5"/>
@@ -65,9 +68,9 @@
 <rect x="16.0" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
 <text x="32.0" y="483" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V6</text>
 <text x="58.0" y="484" font-size="17" font-weight="650" fill="#1f2328">Hand over</text>
-<text x="16.0" y="516" font-size="14" fill="#59636e">n8n looks for waiting texts</text>
-<text x="16.0" y="536" font-size="14" fill="#59636e">every 5 min and passes them</text>
-<text x="16.0" y="556" font-size="14" fill="#59636e">on.</text>
+<text x="16.0" y="516" font-size="14" fill="#59636e">n8n looks for approved</text>
+<text x="16.0" y="536" font-size="14" fill="#59636e">texts every 5 min and</text>
+<text x="16.0" y="556" font-size="14" fill="#59636e">passes them on.</text>
 <g filter="url(#s)"><rect x="247.5" y="452" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
 <rect x="247.5" y="466" width="4" height="110" rx="2" fill="#2f81f7"/>
 <rect x="263.5" y="466" width="32" height="24" rx="12" fill="#2f81f722"/>
@@ -122,8 +125,9 @@
 <path d="M1095.0,592 L1095.0,672" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
 <path d="M954.5,745.0 L986.0,745.0" fill="none" stroke="#d29922" stroke-width="2" stroke-linejoin="round" marker-end="url(#ay)"/>
 <text x="4" y="702" font-size="14" font-weight="650" fill="#1f2328">Nothing gets lost on the way:</text>
-<text x="4" y="728" font-size="14" fill="#59636e">Every step is saved before the next one starts, so a restart goes on where it stopped.</text>
-<text x="4" y="750" font-size="14" fill="#59636e">A repeated message or report never makes a second note.</text>
-<text x="4" y="772" font-size="14" fill="#59636e">What failed is kept; /retry in the chat tries it again, /status shows the queue.</text>
-<text x="4" y="794" font-size="14" fill="#59636e">Speech and language models run locally; the service log holds no text.</text>
+<text x="4" y="728" font-size="14" fill="#59636e">Without your press a text just waits, and no language model ever sees it.</text>
+<text x="4" y="750" font-size="14" fill="#59636e">Every step is saved before the next one starts, so a restart goes on where it stopped.</text>
+<text x="4" y="772" font-size="14" fill="#59636e">A repeated message or report never makes a second note.</text>
+<text x="4" y="794" font-size="14" fill="#59636e">What failed is kept; /retry in the chat tries it again, /review shows what waits for you.</text>
+<text x="4" y="816" font-size="14" fill="#59636e">Speech and language models run locally; the service log holds no text.</text>
 </g></svg>

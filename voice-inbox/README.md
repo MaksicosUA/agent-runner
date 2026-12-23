@@ -4,10 +4,10 @@ A small service for a machine that is always on. It takes voice messages and tex
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/assets/voice-dark.svg">
-  <img alt="Way of a dictated idea: a message to a private Telegram bot is checked, saved in a queue and transcribed on an always-on server, and the bot replies with the text; n8n hands it to the runner on the workstation, the local model splits it into ideas, every section is checked against a quote, one note per idea is written and the bot names it; strangers are ignored, a recording that fails three times is kept for a retry, and a text the model cannot sort is saved as it is." src="../docs/assets/voice-light.svg">
+  <img alt="Way of a dictated idea: a message to a private Telegram bot is checked, saved in a queue and transcribed on an always-on server, and the bot shows the text with two buttons; an approved text goes through n8n to the runner on the workstation, a deleted one is gone; the local model splits it into ideas, every section is checked against a quote, one note per idea is written and the bot names it; strangers are ignored, a recording that fails three times is kept for a retry, and a text the model cannot sort is saved as it is." src="../docs/assets/voice-light.svg">
 </picture>
 
-voice-inbox is the upper row. The n8n workflow that links the two rows is the next stage.
+voice-inbox is the upper row. An n8n workflow asks it for approved texts every 5 minutes and reports back what became of them, see [the design](../docs/voice-ideas.md#n8n--af--ideas).
 
 ## What it takes care of
 
@@ -19,7 +19,7 @@ voice-inbox is the upper row. The n8n workflow that links the two rows is the ne
 - **No text in the log.** Only ids, lengths and error codes. The bot token never appears in an error.
 - **Local API on loopback only**, with a Bearer token.
 
-Recognition uses [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) with [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf) (CC-BY-4.0). A 10-minute recording needs about 1.9 GB of memory.
+Recognition uses [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) with [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf) (CC-BY-4.0). A 10-minute recording needs about 1.9 GB of memory. On a two-core server without AVX2 it takes 5 minutes, one minute of speech takes 30 seconds.
 
 ## Setup
 

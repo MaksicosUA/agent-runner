@@ -13,7 +13,7 @@ Two tasks run on it today:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-dark.svg">
-  <img alt="Searches and voice ideas in one queue: n8n ticks the runner every 15 minutes and hands over dictated ideas from the Telegram bot, tasks run one at a time, context comes from the user profile and the vault, the local model calls web search in a loop within a budget, the answer is checked, and the result becomes cards in the Work Route database or notes in the vault; contacts in the profile or an answer broken twice stop a search run." src="docs/assets/system-light.svg">
+  <img alt="Searches and voice ideas in one queue: n8n ticks the runner every 15 minutes and hands over approved ideas from the Telegram bot, tasks run one at a time, context comes from the user profile and the vault, the local model calls web search in a loop within a budget, the answer is checked, and the result becomes cards in the Work Route database or notes in the vault; contacts in the profile or an answer broken twice stop a search run." src="docs/assets/system-light.svg">
 </picture>
 
 1. **Schedule.** n8n calls `POST /tick`; the runner decides which task is due. Tasks run one at a time, because there is one model.
@@ -24,18 +24,19 @@ Two tasks run on it today:
 
 ## Voice ideas
 
-Dictate an idea to a private Telegram bot, and it becomes a note in the vault, linked to the right project. This works while the workstation is off: the message waits in a queue on a small server.
+Dictate an idea to a private Telegram bot, approve it with a button, and it becomes a note in the vault, linked to the right project. This works while the workstation is off: the message waits in a queue on a small server.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/voice-dark.svg">
-  <img alt="Way of a dictated idea: a message to a private Telegram bot is checked, saved in a queue and transcribed on an always-on server, and the bot replies with the text; n8n hands it to the runner on the workstation, the local model splits it into ideas, every section is checked against a quote, one note per idea is written and the bot names it; strangers are ignored, a recording that fails three times is kept for a retry, and a text the model cannot sort is saved as it is." src="docs/assets/voice-light.svg">
+  <img alt="Way of a dictated idea: a message to a private Telegram bot is checked, saved in a queue and transcribed on an always-on server, and the bot shows the text with two buttons; an approved text goes through n8n to the runner on the workstation, a deleted one is gone; the local model splits it into ideas, every section is checked against a quote, one note per idea is written and the bot names it; strangers are ignored, a recording that fails three times is kept for a retry, and a text the model cannot sort is saved as it is." src="docs/assets/voice-light.svg">
 </picture>
 
-1. **On the server**, [voice-inbox](voice-inbox/) saves the message, turns speech into text on the CPU and replies with what it understood.
-2. **On the workstation**, the runner puts the text into the same queue as the searches. The local model splits it into ideas; a section without a real quote from the message is dropped.
-3. **In the vault**, every idea gets its own note with the exact words of the message. If the model fails, the note holds the text alone.
+1. **On the server**, [voice-inbox](voice-inbox/) saves the message, turns speech into text on the CPU and shows what it understood. One minute of speech takes about half a minute.
+2. **You decide.** Under the text are two buttons: send it on or delete it. Without a press it just waits, so a slip of the tongue never becomes a note.
+3. **On the workstation**, the runner puts the text into the same queue as the searches. The local model splits it into ideas; a section without a real quote from the message is dropped.
+4. **In the vault**, every idea gets its own note with the exact words of the message. If the model fails, the note holds the text alone.
 
-Status on 23 December 2026: the runner's part is enabled on the workstation. voice-inbox is written, reviewed and tested; its installation on the server and the n8n workflow between the two come next. The design is in [docs/voice-ideas.md](docs/voice-ideas.md).
+Status on 24 December 2026: the whole path is in use. The first real notes were written on 23 December, and the n8n workflow between the two machines has run on its own schedule since the next day. The design, the measurements and what is still open are in [docs/voice-ideas.md](docs/voice-ideas.md).
 
 ## Design decisions
 

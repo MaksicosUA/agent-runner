@@ -182,9 +182,13 @@ Manual Trigger ─► HTTP GET http://172.17.0.1:8342/v1/models ─► Set {reac
 
 Логіки відбору в n8n немає: n8n вибирає завдання, раннер виконує його з незмінними перевірками.
 
+### 3.6 `AF · Ideas` — схвалені голосові ідеї (A7-5)
+
+Опубліковано 24 грудня 2026. Кожні 5 хвилин бере схвалені тексти з `voice-inbox` на тому самому сервері (`127.0.0.1:8770`), передає їх раннеру (`POST /ideas`) і повертає результат. Схему, коди відповідей і поведінку при збоях описано в [специфікації голосових ідей](voice-ideas.md#n8n--af--ideas). У Telegram пише не він, а `voice-inbox`.
+
 ## 4. Облікові дані в n8n
 
-Credential типу Bearer Auth **«Agent runner MCP»** (з 18 грудня 2026). До того вузли Agent Feeds використовували «Bearer Auth account», але той самий credential використовує `RAG · REST API` з токеном RAG-системи. В одному credential вміщується лише один токен, тож вставлення токена однієї системи вимикало іншу: 18 грудня з 02:00 усі запити `AF · Pipeline` отримували `401`. Тепер «Bearer Auth account» належить RAG-системі, «Agent runner MCP» — раннеру, і змішувати їх не можна. (17 грудня тип змінено з шаблонного із заголовком `Authorization: Bearer` на Bearer Auth, бо Header Auth n8n не приймав.) У поле токена вставляється лише вміст файла раннера `api-token`, без слова `Bearer`: n8n додає його сам. Зелена перевірка credential у n8n раннер не викликає, тож правильність токена показує лише запит (`401` — токен не той). Скопіювати токен, не показуючи його: `xclip -selection clipboard -rmlastnl < ~/.config/pkams-agent-runner/api-token`. Ним користуються всі HTTP-вузли `AF · Debug`, `AF · Pipeline` і `AF · Tasks`. Другий credential — «Telegram account» з токеном бота. Ключі моделей, SeekRelay і Vault у n8n не зберігаються. Заміна токена раннера:
+Credential типу Bearer Auth **«Agent runner MCP»** (з 18 грудня 2026). До того вузли Agent Feeds використовували «Bearer Auth account», але той самий credential використовує `RAG · REST API` з токеном RAG-системи. В одному credential вміщується лише один токен, тож вставлення токена однієї системи вимикало іншу: 18 грудня з 02:00 усі запити `AF · Pipeline` отримували `401`. Тепер «Bearer Auth account» належить RAG-системі, «Agent runner MCP» — раннеру, і змішувати їх не можна. (17 грудня тип змінено з шаблонного із заголовком `Authorization: Bearer` на Bearer Auth, бо Header Auth n8n не приймав.) У поле токена вставляється лише вміст файла раннера `api-token`, без слова `Bearer`: n8n додає його сам. Зелена перевірка credential у n8n раннер не викликає, тож правильність токена показує лише запит (`401` — токен не той). Скопіювати токен, не показуючи його: `xclip -selection clipboard -rmlastnl < ~/.config/pkams-agent-runner/api-token`. Ним користуються всі HTTP-вузли `AF · Debug`, `AF · Pipeline` і `AF · Tasks` та два вузли `AF · Ideas`. Другий credential — «Telegram account» з токеном бота. Третій — «Voice inbox API» (Bearer Auth, 23 грудня 2026) для трьох вузлів `AF · Ideas`, які звертаються до `voice-inbox`. Токена бота для ідей у n8n немає. Ключі моделей, SeekRelay і Vault у n8n не зберігаються. Заміна токена раннера:
 
 1. `agent-runner token create --force`;
 2. оновити credential у n8n;
@@ -193,7 +197,7 @@ Credential типу Bearer Auth **«Agent runner MCP»** (з 18 грудня 202
 ## 5. MCP-доступ
 
 - **MCP access for new workflows** вимкнено. Доступ відкривається вручну для кожного workflow. Workflow, створений самим MCP-клієнтом, отримує доступ автоматично: так було з `AF · Ping`.
-- Для MCP відкриті лише `AF · Debug` і тимчасово `AF · Ping`. `AF · Pipeline` і `AF · Tasks` закриті, бо запускають запис у Vault чи змінюють завдання. `AF · Errors` закритий, бо MCP він не потрібен.
+- Для MCP відкриті лише `AF · Debug` і тимчасово `AF · Ping`. `AF · Pipeline`, `AF · Tasks` і `AF · Ideas` мають бути закриті, бо запускають запис у Vault чи змінюють завдання. `AF · Errors` закритий, бо MCP він не потрібен.
 - Claude через MCP читає відкриті workflow та їхні виконання й запускає `AF · Debug` з `dry_run: true`. Створення, зміна, публікація й архівування workflow, а також запуски із записом відбуваються лише за прямою згодою користувача на конкретну дію.
 - Токен MCP зберігається лише в `~/.claude.json` (права `600`). Він не потрапляє у файли проєкту, Vault і чат.
 

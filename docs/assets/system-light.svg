@@ -19,17 +19,17 @@
 <rect x="263.5" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
 <text x="279.5" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V2</text>
 <text x="305.5" y="192" font-size="17" font-weight="650" fill="#1f2328">voice-inbox</text>
-<text x="263.5" y="224" font-size="14" fill="#59636e">A server queues it and</text>
-<text x="263.5" y="244" font-size="14" fill="#59636e">turns speech into text on</text>
-<text x="263.5" y="264" font-size="14" fill="#59636e">its CPU.</text>
+<text x="263.5" y="224" font-size="14" fill="#59636e">A server turns speech into</text>
+<text x="263.5" y="244" font-size="14" fill="#59636e">text; you approve it with a</text>
+<text x="263.5" y="264" font-size="14" fill="#59636e">button.</text>
 <g filter="url(#s)"><rect x="495.0" y="160" width="210" height="138" rx="14" fill="#ffffff" stroke="#d0d7de"/></g>
 <rect x="495.0" y="174" width="4" height="110" rx="2" fill="#2f81f7"/>
 <rect x="511.0" y="174" width="32" height="24" rx="12" fill="#2f81f722"/>
 <text x="527.0" y="191" font-size="13" font-weight="700" text-anchor="middle" fill="#2f81f7">V3</text>
 <text x="553.0" y="192" font-size="17" font-weight="650" fill="#1f2328">Hand over</text>
-<text x="511.0" y="224" font-size="14" fill="#59636e">n8n passes waiting texts on</text>
-<text x="511.0" y="244" font-size="14" fill="#59636e">every 5 min once the PC is</text>
-<text x="511.0" y="264" font-size="14" fill="#59636e">up.</text>
+<text x="511.0" y="224" font-size="14" fill="#59636e">n8n passes approved texts</text>
+<text x="511.0" y="244" font-size="14" fill="#59636e">on every 5 min once the PC</text>
+<text x="511.0" y="264" font-size="14" fill="#59636e">is up.</text>
 <path d="M212.0,229.0 L243.5,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
 <path d="M459.5,229.0 L491.0,229.0" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" marker-end="url(#ag)"/>
 <path d="M600.0,300 L600.0,408" fill="none" stroke="#2f81f7" stroke-width="2" stroke-linejoin="round" marker-end="url(#ab)"/>
