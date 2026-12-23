@@ -1,0 +1,21 @@
+# ~/.config/systemd/user/voice-inbox.service
+[Unit]
+Description=Voice inbox: a Telegram queue for dictated ideas
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+ExecStart=%h/.local/share/voice-inbox/venv/bin/voice-inbox serve
+Restart=on-failure
+RestartSec=30
+# Recognition runs in a child process. It may use the idle CPU, never the turn of other services.
+Nice=10
+CPUWeight=20
+# A 5-minute recording takes about 1.7 GB. If the limit is hit, only the child ends and the queue goes on.
+MemoryMax=2200M
+OOMPolicy=continue
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -44,6 +44,8 @@ Tasks, prompts, model profiles and `runner.yaml` live in `~/.config/pkams-agent-
 
 The commands are `validate`, `run`, `idea` (turns a dictated text into idea notes, see [voice ideas](docs/voice-ideas.md)), `tick`, `status`, `report` (compares prompt variants), `serve` (the HTTP API for n8n) and `token create`.
 
+[voice-inbox](voice-inbox/) is a separate small service in this repository: a Telegram queue that transcribes dictated ideas for the `idea` tasks, also while the workstation is off.
+
 ## Tests
 
 ```bash

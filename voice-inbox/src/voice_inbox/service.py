@@ -1,0 +1,323 @@
+"""The service: three loops over one queue.
+
+- `poll_once` takes messages from Telegram and saves them; only then the next request confirms them.
+- `speech_once` downloads and transcribes the oldest recording.
+- `send_once` sends the oldest reply of the bot.
+
+Each step can be repeated safely. The journal gets ids, lengths and codes, never a text, a name or a chat id.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import threading
+import time
+from typing import Any
+
+from . import messages
+from .config import Settings
+from .speech import MAX_TEXT_CHARS, Recognizer, SpeechError, SpeechStopped
+from .store import Item, NewItem, Reply, Store
+from .telegram import MAX_FILE_BYTES, Telegram, TelegramError
+
+POLL_SECONDS = 50
+SPEECH_PAUSES = (60, 300)  # after a failed attempt; one more attempt than pauses
+DOWNLOAD_PAUSE = 60
+RUN_PAUSES = (15 * 60, 60 * 60)
+IDLE_SECONDS = 5
+CLEANUP_SECONDS = 3600
+MAX_BACKOFF = 60
+SEEN = "👀"
+_COMMAND = re.compile(r"^/([A-Za-z_]+)(?:@\w+)?(?:\s|$)")
+_AUDIO_NAME = re.compile(r"^(tg-[0-9]+-[0-9]+)\.ogg(?:\.part)?$")
+
+
+@dataclass(frozen=True, slots=True)
+class Incoming:
+    """A message of the owner, reduced to what the service uses."""
+
+    message_id: int
+    date: int
+    text: str | None = None
+    file_id: str | None = None
+    duration: int = 0
+    file_size: int = 0
+
+    @property
+    def item_id(self) -> str:
+        # The date keeps ids apart when another bot starts counting its messages from 1 again.
+        return f"tg-{self.date}-{self.message_id}"
+
+
+def read_update(update: Mapping[str, Any], owner: int) -> Incoming | None:
+    """The message in an update, or None when it is not a private message of the owner."""
+    message = update.get("message")
+    if not isinstance(message, dict):
+        return None
+    chat, sender = message.get("chat"), message.get("from")
+    if not isinstance(chat, dict) or not isinstance(sender, dict):
+        return None
+    if chat.get("type") != "private" or chat.get("id") != owner or sender.get("id") != owner:
+        return None
+    message_id, date = message.get("message_id"), message.get("date")
+    if type(message_id) is not int or type(date) is not int or message_id <= 0 or date <= 0:
+        return None
+    text, voice = message.get("text"), message.get("voice")
+    if isinstance(voice, dict) and isinstance(voice.get("file_id"), str):
+        return Incoming(message_id, date, file_id=voice["file_id"],
+                        duration=_number(voice.get("duration")), file_size=_number(voice.get("file_size")))
+    # Half an emoji or a NUL would break the queue or the runner; everything else stays as it is.
+    clean = text.encode("utf-8", "replace").decode("utf-8").replace("\0", "") if isinstance(text, str) else None
+    return Incoming(message_id, date, text=clean if clean and clean.strip() else None)
+
+
+def _number(value: Any) -> int:
+    return value if type(value) is int and value > 0 else 0
+
+
+class Service:
+    def __init__(
+        self, *, store: Store, telegram: Telegram, recognizer: Recognizer, settings: Settings, chat_id: int,
+        audio_dir: Path, now: Callable[[], float] = time.time,
+        log: Callable[[str], None] = lambda line: print(f"voice-inbox: {line}", file=sys.stderr, flush=True),
+    ) -> None:
+        self.store = store
+        self.telegram = telegram
+        self.recognizer = recognizer
+        self.settings = settings
+        self.chat_id = chat_id
+        self.audio_dir = audio_dir
+        self.now = now
+        self.log = log
+        self.stop = threading.Event()
+        self._speech_wake = threading.Event()
+        self._send_wake = threading.Event()
+        self._threads: list[threading.Thread] = []
+        self._last_error: dict[str, Any] | None = None
+        self._last_poll: float | None = None
+        self._next_cleanup = 0.0
+
+    # --- Telegram -------------------------------------------------------------------------------------
+
+    def poll_once(self, timeout: int = POLL_SECONDS) -> int:
+        offset = self.store.offset()
+        updates = self.telegram.get_updates(offset, timeout=timeout)
+        self._last_poll = self.now()
+        if offset is not None and not updates:
+            self.store.confirmed()
+        for update in updates:
+            if type(update.get("update_id")) is not int:
+                continue
+            try:
+                self._take(update)
+            except (ValueError, TypeError, OverflowError) as error:
+                # One message the queue cannot hold must not block all later ones.
+                self._note("bad_update", type(error).__name__)
+                self.store.accept(update["update_id"])
+        return len(updates)
+
+    def _take(self, update: Mapping[str, Any]) -> None:
+        incoming = read_update(update, self.chat_id)
+        if incoming is None:
+            self.log("ignored an update that is not a message of the owner")
+            self.store.accept(update["update_id"])
+            return
+        item, reply = self._answer(incoming)
+        replies = [reply] if reply is not None else []
+        if item is not None and item.file_id is not None:
+            replies = [Reply(SEEN, incoming.message_id, "reaction")]
+        new = self.store.accept(update["update_id"], item, replies)
+        if item is not None:
+            self.log(f"{item.id}: {item.source} accepted" if new else f"{item.id}: already in the queue")
+        self._speech_wake.set()
+        self._send_wake.set()
+
+    def _answer(self, message: Incoming) -> tuple[NewItem | None, Reply | None]:
+        """What to queue and what to say at once. A recording gets its answer after the transcription."""
+
+        def reply(text: str) -> Reply:
+            return Reply(text, message.message_id)
+
+        if message.file_id is not None:
+            if message.duration > self.settings.max_voice_seconds:
+                return None, reply(messages.too_long(self.settings.max_voice_seconds))
+            if message.file_size > MAX_FILE_BYTES:
+                return None, reply(messages.FILE_TOO_LARGE)
+            return NewItem(message.item_id, message.message_id, message.date, file_id=message.file_id), None
+        if message.text is None:
+            return None, reply(messages.UNSUPPORTED)
+        command = _COMMAND.match(message.text)
+        if command:
+            return None, reply(self._command(command.group(1).lower()))
+        text = message.text[:MAX_TEXT_CHARS]
+        return NewItem(message.item_id, message.message_id, message.date, text=text), reply(messages.ACCEPTED_TEXT)
+
+    def _command(self, name: str) -> str:
+        if name in ("start", "help"):
+            return messages.HELP
+        if name == "status":
+            return messages.queue_status(self.store.counts())
+        if name == "retry":
+            return messages.retried(self.store.retry())
+        return messages.UNKNOWN_COMMAND
+
+    def send_once(self) -> bool:
+        """Send one reply. The row goes only after Telegram took it, so a crash can repeat a reply, not lose it."""
+        reply = self.store.next_reply()
+        if reply is None:
+            return False
+        try:
+            if reply.kind == "reaction":
+                self.telegram.react(self.chat_id, reply.message_id or 0, reply.text)
+            else:
+                self.telegram.send_message(self.chat_id, reply.text, reply_to=reply.message_id)
+        except TelegramError as error:
+            if error.temporary:
+                raise
+            self._note(error.code)  # refused for good, such as a reaction to a deleted message
+        self.store.drop_reply(reply.seq)
+        return True
+
+    # --- speech ---------------------------------------------------------------------------------------
+
+    def speech_once(self) -> bool:
+        now = self.now()
+        if now >= self._next_cleanup:
+            self.cleanup()
+            self._next_cleanup = now + CLEANUP_SECONDS
+        item = self.store.next_recording(now)
+        if item is None:
+            return False
+        attempt = self.store.begin_speech(item.id)
+        if attempt > len(SPEECH_PAUSES) + 1:  # every counted attempt took the whole service down
+            self._give_up(item, "speech_crashed")
+            return True
+        audio = self.audio_dir / f"{item.id}.ogg"
+        started = time.monotonic()
+        try:
+            if not audio.exists():
+                self.telegram.download(item.file_id or "", audio)
+            text = self.recognizer.run(audio, self.stop)
+        except SpeechStopped:
+            self.store.undo_speech(item.id)
+            return False
+        except (TelegramError, OSError) as error:
+            code = error.code if isinstance(error, TelegramError) else "disk_error"
+            if isinstance(error, TelegramError) and not error.temporary:
+                self._speech_problem(item, attempt, code, final=error.kind == "file_too_large")
+            else:  # no connection or no space: the recording waits as long as it takes
+                self.store.undo_speech(item.id)
+                self.store.postpone(item.id, self.now() + DOWNLOAD_PAUSE, code)
+                self._note(code)
+        except SpeechError as error:
+            self._speech_problem(item, attempt, error.code, final=error.final)
+        else:
+            reply = Reply(messages.accepted_voice(text, self.settings.preview_chars), item.message_id)
+            self.store.transcribed(item.id, text, [reply])
+            self.log(f"{item.id}: transcribed, {len(text)} characters in {time.monotonic() - started:.0f} s")
+            self._send_wake.set()
+        return True
+
+    def _speech_problem(self, item: Item, attempt: int, code: str, *, final: bool) -> None:
+        if final:
+            self.store.closed(item.id, code, self.now(), [Reply(messages.speech_failed(code), item.message_id)])
+            self.log(f"{item.id}: closed, {code}")
+            self._send_wake.set()
+        elif attempt > len(SPEECH_PAUSES):
+            self._give_up(item, code)
+        else:
+            self.store.postpone(item.id, self.now() + SPEECH_PAUSES[attempt - 1], code)
+            self._note(code)
+
+    def _give_up(self, item: Item, code: str) -> None:
+        self.store.failed(item.id, code, [Reply(messages.speech_failed(code), item.message_id)])
+        self._note(code)
+        self._send_wake.set()
+
+    def cleanup(self) -> None:
+        """Delete finished ideas after `keep_days`, then every recording whose idea is gone."""
+        for item_id in self.store.expired(self.now() - self.settings.keep_days * 86400):
+            self.store.drop(item_id)
+        known = self.store.ids()
+        for path in self.audio_dir.iterdir():
+            match = _AUDIO_NAME.match(path.name)
+            if match and (match.group(1) not in known or path.name.endswith(".part")):
+                path.unlink(missing_ok=True)
+
+    # --- the local API --------------------------------------------------------------------------------
+
+    def done(self, item_id: str, run_id: str, status: str, notes: list[dict[str, Any]]) -> None:
+        reply = Reply(messages.written(status, notes), self.store.get(item_id).message_id)
+        if self.store.done(item_id, run_id, self.now(), [reply]):
+            self.log(f"{item_id}: written by {run_id}, {len(notes)} notes")
+        self._send_wake.set()
+
+    def run_failed(self, item_id: str, run_id: str, code: str) -> str:
+        now = self.now()
+        reply = Reply(messages.run_failed(code), self.store.get(item_id).message_id)
+        state = self.store.run_failed(item_id, run_id, code, retry_at=[now + pause for pause in RUN_PAUSES],
+                                      replies=[reply])
+        self._note(code)
+        self._send_wake.set()
+        return state
+
+    def health(self) -> dict[str, Any]:
+        poll = self._last_poll
+        return {
+            "queue": self.store.counts(), "replies_waiting": self.store.replies_waiting(),
+            "last_poll_seconds_ago": None if poll is None else max(0, round(self.now() - poll)),
+            "last_error": self._last_error,
+        }
+
+    # --- running --------------------------------------------------------------------------------------
+
+    def start(self) -> None:
+        for name, step, wake in (("poll", self.poll_once, None), ("speech", self.speech_once, self._speech_wake),
+                                 ("send", self.send_once, self._send_wake)):
+            thread = threading.Thread(target=self._loop, args=(name, step, wake), name=name, daemon=True)
+            self._threads.append(thread)
+            thread.start()
+
+    def shut_down(self, timeout: float = 10) -> None:
+        """A long poll may hang on for a minute; it holds nothing that is not saved, so nobody waits for it."""
+        self.stop.set()
+        self._speech_wake.set()
+        self._send_wake.set()
+        for thread in self._threads:
+            if thread.name != "poll":
+                thread.join(timeout)
+
+    def _loop(self, name: str, step: Callable[[], Any], wake: threading.Event | None) -> None:
+        failures = 0
+        while not self.stop.is_set():
+            if wake is not None:
+                wake.clear()
+            try:
+                busy = step()
+                failures = 0
+            except Exception as error:
+                if self.stop.is_set():
+                    return
+                failures += 1
+                self.stop.wait(self._pause(name, error, failures))
+                continue
+            if not busy and wake is not None:
+                wake.wait(IDLE_SECONDS)
+
+    def _pause(self, name: str, error: Exception, failures: int) -> float:
+        pause = min(MAX_BACKOFF, 2 ** min(failures, 10))
+        if isinstance(error, TelegramError):
+            self._note(error.code, f"{name} waits")
+            if error.kind in ("unauthorized", "conflict"):  # a wrong token or a second copy: a person must look
+                return max(pause, 60)
+            return max(pause, error.retry_after)
+        code = "queue_error" if isinstance(error, sqlite3.Error) else "internal_error"
+        self._note(code, f"{name}: {type(error).__name__}")
+        return pause
+
+    def _note(self, code: str, detail: str = "") -> None:
+        self._last_error = {"code": code, "at": int(self.now())}
+        self.log(f"{code}{f' ({detail})' if detail else ''}")

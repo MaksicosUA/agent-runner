@@ -1,0 +1,305 @@
+"""The commands: setting up the bot, pairing by code, looking at the queue, and one real service process."""
+
+import contextlib
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import threading
+import unittest
+from unittest import mock
+
+from tests.fakes import OWNER, START, STRANGER, FakeTelegram, wait_until
+from tests.test_speech import write_ogg
+from voice_inbox import cli
+from voice_inbox.config import ConfigError, default_paths, read_api_token, read_bot_token, read_chat_id, write_private
+from voice_inbox.store import NewItem, Store
+from voice_inbox.telegram import TelegramError
+
+HERE = Path(__file__).resolve().parent
+TOKEN = "123456789:" + "S" * 35
+
+
+class CliCase(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.paths = default_paths(str(self.folder / "config"), str(self.folder / "data"))
+        self.telegram = FakeTelegram()
+        self.telegram.get_me = lambda: "my_ideas_bot"
+        patch = mock.patch.object(cli, "Telegram", return_value=self.telegram)
+        self.made = patch.start()
+        self.addCleanup(patch.stop)
+
+    def run_cli(self, *arguments):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--config-dir", str(self.paths.config_dir), "--data-dir", str(self.paths.data_dir), *arguments])
+        shown = out.getvalue() + err.getvalue()
+        self.assertNotIn(TOKEN, shown)
+        self.assertNotIn(str(OWNER), shown)
+        return code, shown
+
+
+class SetupTests(CliCase):
+    def set_token(self, typed, *arguments):
+        with mock.patch("getpass.getpass", return_value=typed):
+            return self.run_cli("set-token", *arguments)
+
+    def test_the_token_is_checked_then_saved(self):
+        code, shown = self.set_token(f" {TOKEN}\n")
+        self.assertEqual((code, read_bot_token(self.paths)), (0, TOKEN))
+        self.assertIn("@my_ideas_bot", shown)
+        self.assertEqual(self.set_token(TOKEN)[0], 2)
+        self.assertEqual(self.set_token(TOKEN, "--force")[0], 0)
+
+    def test_a_wrong_token_is_not_saved(self):
+        self.assertEqual(self.set_token("hello")[0], 2)
+        self.telegram.get_me = mock.Mock(side_effect=TelegramError("unauthorized"))
+        self.assertEqual(self.set_token(TOKEN)[0], 2)
+        self.assertFalse(self.paths.bot_token.exists())
+
+    def test_the_api_token_is_not_shown(self):
+        code, shown = self.run_cli("api-token")
+        token = read_api_token(self.paths)
+        self.assertEqual(code, 0)
+        self.assertNotIn(token, shown)
+        self.assertEqual(self.run_cli("api-token")[0], 2)
+        self.assertEqual(read_api_token(self.paths), token)
+
+    def pair(self, *arguments, code=12345678):
+        write_private(self.paths.bot_token, TOKEN, replace=True)
+        with mock.patch("secrets.randbelow", return_value=code):
+            return self.run_cli("pair", *arguments)
+
+    def test_only_the_chat_with_the_code_is_paired(self):
+        self.telegram.message(text="/start")
+        self.telegram.message(text="87654321", sender=STRANGER)
+        self.telegram.message(text="12345678", sender=STRANGER, chat=-5, chat_type="group")
+        self.telegram.message(text=" 12345678 ")
+        code, shown = self.pair()
+        self.assertEqual((code, read_chat_id(self.paths)), (0, OWNER))
+        self.assertIn("12345678", shown)
+        self.assertEqual(self.telegram.updates, [], "the code must not become an idea")
+        self.assertEqual([chat for chat, _, _ in self.telegram.sent], [OWNER])
+        self.assertEqual(self.pair()[0], 2, "a second pairing needs --force")
+
+    def test_messages_after_the_code_are_kept(self):
+        self.telegram.message(text="00000042")
+        self.telegram.message(text="вже ідея")
+        self.assertEqual(self.pair(code=42)[0], 0)
+        self.assertEqual([update["message"]["text"] for update in self.telegram.updates], ["вже ідея"])
+
+    def test_guessing_and_waiting_end(self):
+        for _ in range(cli.PAIR_MAX_WRONG):
+            self.telegram.message(text="11111111", sender=STRANGER)
+        self.telegram.message(text="12345678", sender=STRANGER)
+        self.assertEqual(self.pair()[0], 2)
+        self.assertFalse(self.paths.chat_id.exists())
+        clock = iter(range(0, 100_000, 100))
+        with self.assertRaises(ConfigError):
+            cli.find_owner(FakeTelegram(), "12345678", clock=lambda: next(clock))
+
+    def test_pairing_refuses_to_run_beside_the_service(self):
+        with cli._only_one(self.paths):
+            code, shown = self.pair()
+        self.assertEqual(code, 2)
+        self.assertIn("already running", shown)
+
+
+class QueueTests(CliCase):
+    def setUp(self):
+        super().setUp()
+        self.paths.data_dir.mkdir()
+        store = Store(self.paths.database)
+        store.accept(1, NewItem("tg-1-1", 1, START, file_id="f"))
+        store.accept(2, NewItem("tg-1-2", 2, START, text="таємна думка"))
+        store.failed("tg-1-1", "speech_failed", [])
+        store.close()
+
+    def test_status_shows_no_text(self):
+        code, shown = self.run_cli("status")
+        self.assertEqual(code, 0)
+        self.assertEqual(shown.splitlines(), [
+            "received=0 transcribed=1 sent=0 done=0 failed=1 replies=0", "tg-1-1 voice speech_failed"])
+
+    def test_retry_and_drop(self):
+        self.assertEqual(self.run_cli("drop", "tg-1-2")[0], 2, "a waiting idea cannot be deleted")
+        self.assertEqual(self.run_cli("drop", "tg-9-9")[0], 2)
+        self.assertEqual(self.run_cli("retry", "tg-9-9")[0], 2)
+        self.assertEqual(self.run_cli("retry", "tg-1-1"), (0, "1 queued again\n"))
+        self.assertEqual(self.run_cli("retry"), (0, "0 queued again\n"))
+
+    def test_an_unknown_queue_format_is_refused(self):
+        store = Store(self.paths.database)
+        store._db.execute("PRAGMA user_version = 9")
+        store.close()
+        with self.assertRaises(RuntimeError):
+            Store(self.paths.database)
+
+    def test_the_queue_file_is_private(self):
+        self.assertEqual(self.paths.database.stat().st_mode & 0o077, 0)
+
+
+class CheckTests(CliCase):
+    def test_check_names_what_is_missing(self):
+        self.assertEqual(self.run_cli("check")[0], 2)
+        model = self.folder / "model.gguf"
+        self.paths.config_dir.mkdir()
+        self.paths.config_file.write_text(f'model = "{model}"\nmodel_sha256 = "{"0" * 64}"\n')
+        code, shown = self.run_cli("check")
+        self.assertEqual(code, 2)
+        for name in ("bot-token", "chat-id", "api-token", "cannot read the speech model"):
+            self.assertIn(name, shown)
+        model.write_text("not the model")
+        self.assertIn("does not match model_sha256", self.run_cli("check")[1])
+
+    def test_a_complete_setup(self):
+        model = self.folder / "model.gguf"
+        model.write_text("x")
+        write_private(self.paths.bot_token, TOKEN)
+        write_private(self.paths.chat_id, str(OWNER))
+        write_private(self.paths.api_token, "t" * 43)
+        self.paths.config_file.write_text(f'model = "{model}"\n')
+        self.assertEqual(self.run_cli("check")[0], 0)
+
+
+RUN_SERVICE = """
+import http.client, sys
+from voice_inbox import cli, telegram
+port = int(sys.argv.pop(1))
+real = telegram.Telegram
+cli.Telegram = lambda token: real(token, connect=lambda timeout: http.client.HTTPConnection("127.0.0.1", port, timeout=timeout))
+raise SystemExit(cli.main())
+"""
+
+
+class ProcessTests(unittest.TestCase):
+    """The real service, its real child process with a fake engine, and Telegram as a local HTTP server."""
+
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.paths = default_paths(str(self.folder / "config"), str(self.folder / "data"))
+        write_private(self.paths.bot_token, TOKEN)
+        write_private(self.paths.chat_id, str(OWNER))
+        write_private(self.paths.api_token, "t" * 43)
+        self.model = self.folder / "model"
+        audio = self.folder / "voice.ogg"
+        write_ogg(audio, 1)
+        self.telegram = telegram = FakeTelegram()
+        telegram.files["file-1"] = audio.read_bytes()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                method = self.path.rsplit("/", 1)[1]
+                result = True
+                if method == "getUpdates":
+                    result = telegram.get_updates(body.get("offset"), timeout=0)
+                    if not result:
+                        threading.Event().wait(0.05)
+                elif method == "getFile":
+                    result = {"file_path": f"voice/{body['file_id']}"}
+                elif method == "sendMessage":
+                    telegram.send_message(body["chat_id"], body["text"])
+                elif method == "setMessageReaction":
+                    telegram.react(body["chat_id"], body["message_id"], body["reaction"][0]["emoji"])
+                self.answer(json.dumps({"ok": True, "result": result}).encode())
+
+            def do_GET(self):
+                self.answer(telegram.files[self.path.rsplit("/", 1)[1]])
+
+            def answer(self, data):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        server.handle_error = lambda *_: None  # the killed service hangs up in the middle
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.telegram_port = server.server_address[1]
+        with http.client.socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        self.paths.config_file.write_text(f'model = "{self.model}"\nlisten = "127.0.0.1:{self.port}"\n')
+
+    def start(self, order):
+        self.model.write_text(order, encoding="utf-8")
+        path = os.pathsep.join([str(HERE / "fake_engine"), str(HERE.parent / "src")])
+        self.log = (self.folder / "log").open("a+")
+        self.addCleanup(self.log.close)
+        process = subprocess.Popen(
+            [sys.executable, "-c", RUN_SERVICE, str(self.telegram_port), "--config-dir", str(self.paths.config_dir),
+             "--data-dir", str(self.paths.data_dir), "serve"],
+            env={**os.environ, "PYTHONPATH": path}, stderr=self.log, stdout=self.log)
+        self.addCleanup(lambda: (process.poll() is None and process.kill(), process.wait()))
+        return process
+
+    def ask(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.request(method, path, None if body is None else json.dumps(body),
+                               {"Authorization": "Bearer " + "t" * 43, "Content-Type": "application/json"})
+            return json.loads(connection.getresponse().read())
+        finally:
+            connection.close()
+
+    def attempts(self):
+        if not self.paths.database.exists():
+            return 0
+        store = Store(self.paths.database)
+        try:
+            return store.get(f"tg-{START + 1}-1").speech_attempts if store.ids() else 0
+        finally:
+            store.close()
+
+    def test_an_idea_survives_a_kill_in_the_middle_and_is_written_once(self):
+        self.telegram.voice()
+        process = self.start("hang")
+        self.assertTrue(wait_until(lambda: self.attempts() == 1, 15), "the recording is being transcribed")
+        process.kill()
+        process.wait()
+        process = self.start("echo")
+        self.assertTrue(wait_until(lambda: self.telegram.sent, 15))
+        self.assertEqual(self.telegram.texts, ["Прийняв. Розпізнав так:\n\n1.0 s, 2 threads, None"])
+        (item,) = self.ask("GET", "/pending")["items"]
+        self.ask("POST", f"/items/{item['id']}/sent", {"run_id": "r-1"})
+        self.ask("POST", f"/items/{item['id']}/done",
+                 {"run_id": "r-1", "status": "succeeded", "notes": [{"path": "2026-12-23 · Назва.md"}]})
+        self.assertTrue(wait_until(lambda: len(self.telegram.sent) == 2))
+        self.assertEqual(self.telegram.texts[1], "Записав: Назва")
+
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(process.wait(timeout=15), 0)
+        self.log.seek(0)
+        log = self.log.read()
+        for secret in (TOKEN, "S" * 10, str(OWNER), "1.0 s, 2", "Traceback"):
+            self.assertNotIn(secret, log)
+
+    def test_sigterm_stops_a_running_transcription(self):
+        self.telegram.voice()
+        process = self.start("hang")
+        self.assertTrue(wait_until(lambda: self.attempts() == 1, 15))
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(process.wait(timeout=15), 0)
+        self.assertEqual(self.attempts(), 0, "a stop is not an attempt")
+
+
+if __name__ == "__main__":
+    unittest.main()

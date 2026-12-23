@@ -1,0 +1,20 @@
+# ~/.config/voice-inbox/config.toml
+# The bot token, the chat id and the API token are separate files next to this one (mode 600).
+
+# The speech model, a GGUF file for transcribe.cpp.
+model = "~/.local/share/voice-inbox/models/parakeet-ultra-Q8_0.gguf"
+# Optional: `voice-inbox check` compares the file with this checksum.
+# model_sha256 = "..."
+
+# Names the speech model tends to garble, written the way they sound.
+vocabulary = ["сік релей", "воксентра"]
+
+threads = 2
+listen = "127.0.0.1:8770"
+
+max_voice_seconds = 600
+speech_timeout_seconds = 1200
+# Finished ideas are deleted after this many days. Failed ones stay until you decide.
+keep_days = 7
+# How much of the transcript the bot shows.
+preview_chars = 500

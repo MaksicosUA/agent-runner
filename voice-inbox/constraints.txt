@@ -1,0 +1,5 @@
+# Linux x86_64 / CPython 3.12, voice-inbox 0.1.0.
+av==19.1.0
+numpy==2.5.5
+transcribe-cpp==0.6.0
+transcribe-cpp-native==0.6.0
