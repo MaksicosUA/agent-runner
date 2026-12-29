@@ -8,6 +8,7 @@ stderr as `agent-runner: <code>: <message>`. Exit codes: 0 success, 1 a failed r
 import argparse
 import asyncio
 from collections.abc import Callable, Sequence
+from dataclasses import asdict
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,9 @@ from .errors import ConfigError, InvalidRequest, ModelError, RunnerBusy, RunnerE
 from .journal import RunJournal, runner_lock
 from .models import resolve_api_key
 from .orchestrator import Orchestrator, RunRequest, SystemClock, seekrelay_tools
+from .page_fetch import PageFetcher
 from .paths import RunnerPaths
+from .posting_check import RULES, SavedPosting, check_postings
 from .prompts import list_prompt_variants, read_prompt
 from .readiness import missing_services
 from .report import build_report, parse_day
@@ -30,6 +33,7 @@ from .server import create_token, serve
 from .settings import RunnerSettings, load_settings
 from .user_profile import load_user_profile
 from .vault_cli import KnowledgeServiceCLI
+from .workroute import WorkRouteDb
 
 
 Handler = Callable[[argparse.Namespace, RunnerPaths], int]
@@ -64,6 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     tick = commands.add_parser("tick", help="Run every enabled task whose latest schedule slot is still pending")
     tick.add_argument("--vault-root", type=Path, help="Path to the Knowledge Vault (default vault.root in runner.yaml)")
+
+    postings = commands.add_parser("check-postings", help="Open the links of saved jobs and print which are closed; writes nothing")
+    postings.add_argument("--limit", type=int, default=100, help="At most this many cards, the newest first (default 100)")
 
     status = commands.add_parser("status", help="Show tasks, next slots and recent runs")
     status.add_argument("task", nargs="?", help="Limit to one task id")
@@ -208,6 +215,20 @@ def cmd_tick(args: argparse.Namespace, paths: RunnerPaths) -> int:
     return 1 if failed else 0
 
 
+def cmd_check_postings(args: argparse.Namespace, paths: RunnerPaths) -> int:
+    """Stage 1 of the posting check as a trial: the database is only read, the result is only printed."""
+    settings = load_settings(paths)
+    if settings.workroute_db is None:
+        raise ConfigError("check-postings needs workroute.db in runner.yaml")
+    cards = [SavedPosting(card.id, card.title, card.company, card.url)
+             for card in WorkRouteDb(settings.workroute_db).known_cards()[:max(0, args.limit)]]
+    now = SystemClock().now()
+    checks = check_postings(cards, fetch=PageFetcher().get, now=now)
+    _print({"checked_at": now.isoformat(timespec="seconds"), "rules": RULES, "checks": [
+        {"id": card.id, "title": card.title, "company": card.company, **asdict(checks[card.id])} for card in cards]})
+    return 0
+
+
 def cmd_status(args: argparse.Namespace, paths: RunnerPaths) -> int:
     config = load_config(paths)
     if args.task is not None and args.task not in config.tasks:
@@ -251,6 +272,7 @@ HANDLERS: dict[str, Handler] = {
     "run": cmd_run,
     "idea": cmd_idea,
     "tick": cmd_tick,
+    "check-postings": cmd_check_postings,
     "status": cmd_status,
     "report": cmd_report,
     "serve": cmd_serve,
