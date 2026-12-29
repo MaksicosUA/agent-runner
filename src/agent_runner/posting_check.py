@@ -28,6 +28,7 @@ from .page_fetch import Page
 
 RULES = 1
 QUOTE_LEN = 200
+MAX_TEXT_BYTES = 20 * 1024
 MIN_VISIBLE_CHARS = 200
 Verdict = Literal["open", "closed", "doubtful", "unknown"]
 
@@ -46,6 +47,7 @@ class PostingCheck:
     problem: str | None = None
     reasons: tuple[Reason, ...] = ()
     facts: Mapping[str, Any] = field(default_factory=dict)
+    text: str = ""  # of an open posting, for the local data set
 
 
 # A whole sentence is matched, so that a quote makes sense and a negation next to the words is seen.
@@ -116,7 +118,8 @@ def check_page(page: Page, *, title: str, company: str, now: datetime) -> Postin
     body = _plain(str(posting.get("description") or "")) if posting else ""
     reasons = tuple(Reason(code, quote) for code, rule in _DOUBTS.items()
                     if (quote := _find(rule, body or text, _NEGATION)) is not None)
-    return PostingCheck("doubtful" if reasons else "open", page.url, page.status, reasons=reasons, facts=facts)
+    kept = (body or text).encode("utf-8")[:MAX_TEXT_BYTES].decode("utf-8", errors="ignore")
+    return PostingCheck("doubtful" if reasons else "open", page.url, page.status, reasons=reasons, facts=facts, text=kept)
 
 
 def job_postings(source: str) -> list[dict[str, Any]]:
@@ -278,20 +281,30 @@ class SavedPosting:
 
 
 def check_postings(cards: Iterable[SavedPosting], *, fetch: Callable[[str], Page], now: datetime,
-                   workers: int = 6) -> dict[str, PostingCheck]:
-    """Check many cards: hosts in parallel, the pages of one host one after another. The result is by card id."""
+                   among: Iterable[SavedPosting] | None = None, workers: int = 6) -> dict[str, PostingCheck]:
+    """Check many cards: hosts in parallel, the pages of one host one after another. The result is by card id.
+
+    A repeat is looked for among all cards in `among`, by default among the checked ones.
+    """
     cards = list(cards)
     hosts: dict[str, list[SavedPosting]] = {}
     for card in cards:
         hosts.setdefault(urlsplit(card.url).netloc.lower(), []).append(card)
 
     def one_host(group: list[SavedPosting]) -> list[tuple[str, PostingCheck]]:
-        return [(card.id, check_page(fetch(card.url), title=card.title, company=card.company, now=now)
-                 if card.url else PostingCheck("unknown", "", problem="no_link")) for card in group]
+        return [(card.id, one(card)) for card in group]
+
+    def one(card: SavedPosting) -> PostingCheck:
+        if not card.url:
+            return PostingCheck("unknown", "", problem="no_link")
+        try:
+            return check_page(fetch(card.url), title=card.title, company=card.company, now=now)
+        except Exception:  # one strange page must not cost the other cards their result
+            return PostingCheck("unknown", card.url, problem="check_failed")
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = dict(pair for pairs in pool.map(one_host, hosts.values()) for pair in pairs)
-    twins = Counter(key for card in cards for key in _twin_keys(card))
+    twins = Counter(key for card in (cards if among is None else among) for key in _twin_keys(card))
     for card in cards:
         if any(twins[key] > 1 for key in _twin_keys(card)):
             check = results[card.id]

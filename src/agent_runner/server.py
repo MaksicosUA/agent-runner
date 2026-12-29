@@ -48,12 +48,14 @@ from .errors import (
 from .journal import RUN_ID, RunJournal, runner_lock
 from .orchestrator import Orchestrator, RunRequest, RunState, SystemClock
 from .paths import RunnerPaths
+from .posting_service import PostingService
 from .prompts import (
     RESERVED_NAMES, PromptFile, is_variant_name, list_prompt_variants, prompt_file, prompt_files, write_variant,
 )
 from .readiness import missing_services
 from .report import build_report, parse_day
 from .scheduler import DONE, NOT_READY, SCHEDULED, slot_state, task_status
+from .settings import load_settings
 
 MAX_BODY_BYTES = 4096
 MAX_PROMPT_BODY_BYTES = 256 * 1024  # 32 KiB of text can grow up to 6 times as JSON escapes
@@ -707,7 +709,9 @@ def serve(
     service = RunService(paths=paths, orchestrator_factory=orchestrator_factory)
     server = make_server(service, host=host, port=port, token=token, max_wait=max_wait)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    postings = PostingService(lambda: _postings_database(paths))
     service.start()
+    postings.start()
     print(f"agent-runner serve: listening on {host}:{port}", file=sys.stderr)
     try:
         server.serve_forever()
@@ -715,8 +719,15 @@ def serve(
         pass
     finally:
         server.server_close()
+        postings.stop()
         service.stop()
     return 0
+
+
+def _postings_database(paths: RunnerPaths) -> Path | None:
+    """Where the posting check works, or None while `workroute.check_postings` is off."""
+    settings = load_settings(paths)
+    return settings.workroute_db if settings.check_postings else None
 
 
 # --- helpers ------------------------------------------------------------------------------------------

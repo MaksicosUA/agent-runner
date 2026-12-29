@@ -41,7 +41,8 @@
       "required": ["db"],
       "properties": {
         "db": {"$ref": "#/$defs/path"},
-        "profile": {"$ref": "#/$defs/path"}
+        "profile": {"$ref": "#/$defs/path"},
+        "check_postings": {"type": "boolean"}
       }
     }
   },

@@ -225,7 +225,8 @@ def cmd_check_postings(args: argparse.Namespace, paths: RunnerPaths) -> int:
     now = SystemClock().now()
     checks = check_postings(cards, fetch=PageFetcher().get, now=now)
     _print({"checked_at": now.isoformat(timespec="seconds"), "rules": RULES, "checks": [
-        {"id": card.id, "title": card.title, "company": card.company, **asdict(checks[card.id])} for card in cards]})
+        {"id": card.id, "title": card.title, "company": card.company,
+         **{key: value for key, value in asdict(checks[card.id]).items() if key != "text"}} for card in cards]})
     return 0
 
 

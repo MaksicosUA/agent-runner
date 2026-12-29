@@ -160,5 +160,16 @@ class ManyCardsTests(unittest.TestCase):
         self.assertEqual([key for key, value in result.items() if value.facts.get("repeated")], ["1", "3", "6", "7"])
 
 
+class StrangePageTests(unittest.TestCase):
+    def test_one_failure_does_not_cost_the_others_their_result(self):
+        def fetch(url):
+            if url.endswith("bad"):
+                raise RuntimeError
+            return page(posting())
+        cards = [SavedPosting("1", "Gardener", "A", URL + "bad"), SavedPosting("2", "Gardener", "B", URL)]
+        result = check_postings(cards, fetch=fetch, now=NOW)
+        self.assertEqual([(check.verdict, check.problem) for check in result.values()], [("unknown", "check_failed"), ("open", None)])
+
+
 if __name__ == "__main__":
     unittest.main()
