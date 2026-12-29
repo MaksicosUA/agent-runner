@@ -13,7 +13,7 @@ Two tasks run on it today:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-dark.svg">
-  <img alt="Searches and voice ideas in one queue: n8n ticks the runner every 15 minutes and hands over approved ideas from the Telegram bot, tasks run one at a time, context comes from the user profile and the vault, the local model calls web search in a loop within a budget, the answer is checked, and the result becomes cards in the Work Route database or notes in the vault; contacts in the profile or an answer broken twice stop a search run." src="docs/assets/system-light.svg">
+  <img alt="Searches and voice ideas in one queue: n8n ticks the runner every 15 minutes and hands over approved ideas from the Telegram bot, tasks run one at a time, context comes from the user profile and the vault, the local model calls web search in a loop within a budget, the answer is checked, and the result becomes cards in the Work Route database, whose pages are then checked by rules and closed jobs archived, or notes in the vault; contacts in the profile or an answer broken twice stop a search run." src="docs/assets/system-light.svg">
 </picture>
 
 1. **Schedule.** n8n calls `POST /tick`; the runner decides which task is due. A due task waits while the search service or the model server is down. Tasks run one at a time, because there is one model.
@@ -21,6 +21,7 @@ Two tasks run on it today:
 3. **Agent loop.** The model calls `web_search` and `web_extract` over MCP. The code enforces the budgets for searches, turns, tokens and time.
 4. **Answer check.** The answer must match a JSON schema and may cite only URLs that the tools really returned. A broken answer gets one retry.
 5. **Write.** Duplicates are dropped, web text is neutralised, and the result is written. Every run leaves a journal.
+6. **Posting check** (optional, `workroute.check_postings`). Apart from the queue and without the model, the server opens the pages of saved jobs and marks the closed ones in Work Route. It tells whether a posting is still open, not whether the job is real; the rules and their sources are in the [Work Route docs](https://github.com/MaksicosUA/work-route/blob/main/docs/vacancy-check/README.md).
 
 ## Voice ideas
 
@@ -66,7 +67,7 @@ The commands are `validate`, `run`, `idea` (turns a dictated text into idea note
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover
 ```
 
-There are 804 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
+There are 822 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
 
 ## Documentation
 

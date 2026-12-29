@@ -108,6 +108,12 @@ class FetchTests(unittest.TestCase):
         self.assertEqual([fetcher.get(url).problem for url in routes], ["too_large", "not_html", "unreachable", None, None])
         self.assertEqual(fetcher.get("https://a.example/no").status, 403)
 
+    def test_json_only_when_asked_for(self):
+        address = "https://a.example/list"
+        fetcher = self.fetcher({address: httpx2.Response(200, headers={"content-type": "application/json"}, content=b"[]")})
+        self.assertEqual(fetcher.get(address).problem, "not_html")
+        self.assertEqual(fetcher.get(address, json=True).text, "[]")
+
     def test_unknown_host(self):
         def fail(host):
             raise OSError

@@ -21,10 +21,13 @@ USER_AGENT = "Mozilla/5.0 (compatible; posting-check/1)"
 ROBOTS_NAME = "posting-check"
 TIMEOUT = 15.0
 MAX_BYTES = 3 * 1024 * 1024
+MAX_LIST_BYTES = 12 * 1024 * 1024  # the public job list of a large company
 MAX_ROBOTS_BYTES = 512 * 1024
 MAX_REDIRECTS = 3
 HOST_PAUSE = 2.0
 _PORTS = {"http": 80, "https": 443}
+_HTML = frozenset({"text/html", "application/xhtml+xml"})
+_JSON = frozenset({"application/json"})
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 
 Resolver = Callable[[str], Sequence[str]]
@@ -52,7 +55,8 @@ class PageFetcher:
         self._robots: dict[str, Robots | None] = {}
         self._last: dict[str, float] = {}
 
-    def get(self, url: str) -> Page:
+    def get(self, url: str, *, json: bool = False) -> Page:
+        """`json` accepts a JSON document instead of a page, for the public job lists of hiring systems."""
         for _ in range(MAX_REDIRECTS + 1):
             parts = _split(url)
             if parts is None:
@@ -63,7 +67,8 @@ class PageFetcher:
             target = parts.path or "/"
             if not robots.allows(f"{target}?{parts.query}" if parts.query else target):
                 return Page(url, problem="robots")
-            page, location = self._request(url, MAX_BYTES)
+            page, location = self._request(url, MAX_LIST_BYTES if json else MAX_BYTES,
+                                           kinds=_JSON if json else _HTML)
             if location is None:
                 return page
             url = urljoin(url, location)
@@ -74,11 +79,11 @@ class PageFetcher:
         key = f"{scheme}://{host}"
         if key not in self._robots:
             url = f"{key}/robots.txt"
-            page, location = self._request(url, MAX_ROBOTS_BYTES, html=False)
+            page, location = self._request(url, MAX_ROBOTS_BYTES, kinds=None)
             for _ in range(MAX_REDIRECTS):
                 if location is None or _split(url := urljoin(url, location)) is None:
                     break
-                page, location = self._request(url, MAX_ROBOTS_BYTES, html=False)
+                page, location = self._request(url, MAX_ROBOTS_BYTES, kinds=None)
             if page.status == 200:
                 self._robots[key] = Robots(page.text)
             elif page.status is not None and page.status < 500 and page.status != 429:
@@ -87,7 +92,7 @@ class PageFetcher:
                 self._robots[key] = None
         return self._robots[key]
 
-    def _request(self, url: str, limit: int, *, html: bool = True) -> tuple[Page, str | None]:
+    def _request(self, url: str, limit: int, *, kinds: frozenset[str] | None) -> tuple[Page, str | None]:
         """One request: the page and, for a redirect, its target."""
         parts = _split(url)
         if parts is None:
@@ -116,7 +121,7 @@ class PageFetcher:
                     if response.status_code in _REDIRECTS and "location" in response.headers:
                         return Page(url, response.status_code), response.headers["location"]
                     kind = response.headers.get("content-type", "text/html").split(";")[0].strip().lower()
-                    if html and response.is_success and kind not in ("text/html", "application/xhtml+xml"):
+                    if kinds is not None and response.is_success and kind not in kinds:
                         return Page(url, response.status_code, problem="not_html"), None
                     chunks: list[bytes] = []
                     size = 0
