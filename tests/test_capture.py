@@ -126,6 +126,14 @@ class CaptureRunTests(unittest.TestCase):
         projects = call.output_schema["properties"]["ideas"]["items"]["properties"]["projects"]
         self.assertEqual(projects["items"], {"enum": ["Garden Helper"]})
 
+    def test_the_model_is_told_the_language_of_the_message(self):
+        self.run_idea(answer())
+        self.assertIn("- The message is in Ukrainian: write", self.model.calls[0].messages[1].content)
+        self.run_idea(answer(), text="Напоминать про полив, чтобы цветы были живы.")
+        self.assertIn("- The message is in Russian: write", self.model.calls[0].messages[1].content)
+        self.run_idea(answer(), text="Remind me about watering")
+        self.assertNotIn("The message is in", self.model.calls[0].messages[1].content)
+
     def test_a_missing_project_note_is_reported_and_never_linked(self):
         record = self.run_idea(answer(idea(projects=["Book Shelf"])))
         self.assertEqual(self.vault.created[0][0].metadata["projects"], [])

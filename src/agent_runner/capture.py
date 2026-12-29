@@ -23,6 +23,7 @@ from .domain import CaptureTask, ChatMessage, Idea, IdeaProject, RejectedItem, R
 from .errors import BudgetExceeded, InvalidRequest, ModelError, OutputInvalid
 from .ideas import IdeaChecker, idea_schema
 from .interfaces import Clock, ModelClient
+from .language import main_language
 from .progress import RunProgress
 
 MAX_TEXT_CHARS = 20_000
@@ -119,11 +120,14 @@ def build_capture_messages(
     task: CaptureTask, request: CaptureRequest, *, prompt: str, projects: Sequence[IdeaProject], local: datetime,
 ) -> list[ChatMessage]:
     schema = json.dumps(idea_schema(projects), ensure_ascii=False, separators=(",", ":"))
+    language = main_language(request.text)
     kind = "a dictated message, transcribed by a speech model" if request.source == "voice" else "a typed message"
     parts = [
         f"Received {local:%Y-%m-%d %H:%M} ({task.timezone}): {kind}.", "",
         "## Task", prompt.strip(), "",
-        "## Limits", f"- Return at most {task.limits.max_items} ideas.", "",
+        "## Limits", f"- Return at most {task.limits.max_items} ideas.",
+        *([f"- The message is in {language}: write `title`, every `text` and `questions` in {language}, even though "
+           "the project list may be in another language."] if language else []), "",
         "## Projects", *(_project_line(project) for project in projects),
     ]
     if not projects:

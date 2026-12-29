@@ -9,6 +9,8 @@ as for search tasks); then each idea is checked on its own:
 - a project must be one of the task's projects; any other name is dropped;
 - a link that is not in the user's text is removed, the rest of the sentence stays;
 - a correction ("heard" → "meant") is kept only when the heard words are in the text;
+- an idea written in Ukrainian for a Russian message, or the other way round, costs the one retry. A second such
+  answer is accepted: a note in the wrong language is better than no idea;
 - texts are neutralized like the answers of search tasks, and ideas beyond `max_items` are rejected.
 
 Reasons are fixed texts that never repeat the user's words: the text is private.
@@ -24,6 +26,7 @@ from jsonschema import Draft202012Validator
 
 from .answer import UNTITLED, answer_problems
 from .domain import Correction, Idea, IdeaProject, RejectedItem, RejectReason
+from .language import main_language
 from .sanitize import clean_inline, clean_prose, clean_title
 from .schemas import IDEA_OUTPUT_SCHEMA, load_schema
 
@@ -65,6 +68,8 @@ class IdeaChecker:
 
     def __init__(self, *, text: str, projects: Sequence[IdeaProject], max_items: int) -> None:
         self._text = _words(text)
+        self._language = main_language(text)
+        self._language_asked = False
         self._links = {_link_key(url) for url in _URL.findall(text)}
         self._projects = {project.name.casefold(): project for project in projects}
         self._max_items = max_items
@@ -72,7 +77,15 @@ class IdeaChecker:
         self._validator = Draft202012Validator(load_schema(IDEA_OUTPUT_SCHEMA))
 
     def problems(self, text: str) -> tuple[tuple[str, ...], Any]:
-        return answer_problems(text, self._validator)
+        problems, data = answer_problems(text, self._validator)
+        if problems or self._language is None or self._language_asked:
+            return problems, data
+        wrong = [f"/ideas/{index}: written in {found}, but the message is in {self._language}; write `title`, every "
+                 f"`text` and `questions` in {self._language} and keep every `quote` as it is"
+                 for index, idea in enumerate(data["ideas"])
+                 if (found := main_language(_written(idea))) not in (None, self._language)]
+        self._language_asked = bool(wrong)
+        return tuple(wrong), data
 
     def check(self, data: Mapping[str, Any]) -> CheckedIdeas:
         ideas: list[Idea] = []
@@ -133,6 +146,12 @@ class IdeaChecker:
     def _own_links(self, text: str) -> str:
         """Drop every link the user did not give; the model has no other source for one."""
         return _URL.sub(lambda match: match[0] if _link_key(match[0]) in self._links else "", text)
+
+
+def _written(raw: Mapping[str, Any]) -> str:
+    """The model's own words in one idea; quotes and garbled words belong to the user."""
+    sections = [raw[name] for name in SECTIONS if raw[name] is not None] + raw["next_steps"]
+    return "\n".join([raw["title"], *(section["text"] for section in sections), *raw["questions"]])
 
 
 def _words(text: str) -> str:
