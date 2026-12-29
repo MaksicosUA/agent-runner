@@ -7,7 +7,9 @@ configuration; that file must be a regular file owned by the current user with m
 the variables seekrelay-mcp is allowed to receive. `search_server.ready_url` is optional: scheduled runs wait
 until it answers (readiness.py). `workroute.db` names the Work Route database that tasks with the workroute sink
 write their cards to, `workroute.profile` the user profile of the same app; only the absolute paths are checked
-here, the run checks the files. `workroute.check_postings` lets the server check saved postings (posting_service.py). Errors name the line and the variable, never a value.
+here, the run checks the files. `workroute.check_postings` lets the server check saved postings
+(posting_service.py), `workroute.employer_model` names the model profile that checks employers
+(employer_service.py). Errors name the line and the variable, never a value.
 """
 
 from dataclasses import dataclass, field
@@ -51,6 +53,7 @@ class RunnerSettings:
     workroute_db: Path | None = None
     workroute_profile: Path | None = None
     check_postings: bool = False
+    employer_model: str | None = None
 
 
 def load_settings(paths: RunnerPaths) -> RunnerSettings:
@@ -96,6 +99,7 @@ def load_settings(paths: RunnerPaths) -> RunnerSettings:
         workroute_db=workroute_db,
         workroute_profile=workroute_profile,
         check_postings=workroute.get("check_postings", False),
+        employer_model=workroute.get("employer_model"),
     )
 
 

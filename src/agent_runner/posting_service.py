@@ -51,6 +51,9 @@ class Work:
 class CheckStore:
     """The tables of the check in the Work Route database. One connection per call."""
 
+    TABLES = TABLES
+    VERSION = "1.7.0"  # of Work Route, the first that creates them
+
     def __init__(self, path: Path, *, timeout: float = 5.0) -> None:
         self.path = path
         self.timeout = timeout
@@ -140,9 +143,9 @@ class CheckStore:
         except sqlite3.Error:
             connection.close()
             raise WorkRouteError("cannot open the Work Route database") from None
-        if not TABLES <= tables:
+        if not self.TABLES <= tables:
             connection.close()
-            raise WorkRouteError("the Work Route database has no tables for posting checks; start Work Route 1.7.0 or newer once")
+            raise WorkRouteError(f"the Work Route database has no tables for this check; start Work Route {self.VERSION} or newer once")
         return connection
 
     @staticmethod

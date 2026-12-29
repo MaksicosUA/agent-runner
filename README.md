@@ -21,7 +21,7 @@ Two tasks run on it today:
 3. **Agent loop.** The model calls `web_search` and `web_extract` over MCP. The code enforces the budgets for searches, turns, tokens and time.
 4. **Answer check.** The answer must match a JSON schema and may cite only URLs that the tools really returned. A broken answer gets one retry.
 5. **Write.** Duplicates are dropped, web text is neutralised, and the result is written. Every run leaves a journal.
-6. **Posting check** (optional, `workroute.check_postings`). Apart from the queue and without the model, the server opens the pages of saved jobs and marks the closed ones in Work Route. It tells whether a posting is still open, not whether the job is real; the rules and their sources are in the [Work Route docs](https://github.com/MaksicosUA/work-route/blob/main/docs/vacancy-check/README.md).
+6. **Posting check** (optional, `workroute.check_postings`). Apart from the queue and without the model, the server opens the pages of saved jobs and marks the closed ones in Work Route. It tells whether a posting is still open, not whether the job is real. With `workroute.employer_model` it also looks for the employer on request: the model picks the site from search results, code checks everything else. The rules and their sources are in the [Work Route docs](https://github.com/MaksicosUA/work-route/blob/main/docs/vacancy-check/README.md).
 
 ## Voice ideas
 
@@ -67,7 +67,7 @@ The commands are `validate`, `run`, `idea` (turns a dictated text into idea note
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest discover
 ```
 
-There are 822 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
+There are 834 tests. They use no network, no real vault and no user folders. The tests of the vault adapter run the real `knowledge-service` command on a temporary copy of a made-up vault; point `PKAMS_TEST_KS_ROOT` at that project, otherwise they are skipped.
 
 ## Documentation
 

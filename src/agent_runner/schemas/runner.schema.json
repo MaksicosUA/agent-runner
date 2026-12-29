@@ -42,7 +42,8 @@
       "properties": {
         "db": {"$ref": "#/$defs/path"},
         "profile": {"$ref": "#/$defs/path"},
-        "check_postings": {"type": "boolean"}
+        "check_postings": {"type": "boolean"},
+        "employer_model": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"}
       }
     }
   },

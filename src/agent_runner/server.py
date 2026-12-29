@@ -40,12 +40,14 @@ from urllib.parse import parse_qsl, urlsplit
 from . import __version__
 from .capture import CaptureRequest, find_message_run
 from .config import RunnerConfig, load_config
-from .domain import CaptureTask, RunReason, RunStatus, Task
+from .domain import CaptureTask, RunReason, RunStatus, Task, ToolName
+from .employer_service import EmployerService, EmployerSetup
 from .errors import (
     ConfigError, InvalidRequest, PromptConflict, PromptInvalid, RunnerBusy, RunnerError,
     TaskDisabled, UnknownModel, UnknownPrompt, UnknownTask,
 )
 from .journal import RUN_ID, RunJournal, runner_lock
+from .models import make_model_client
 from .orchestrator import Orchestrator, RunRequest, RunState, SystemClock
 from .paths import RunnerPaths
 from .posting_service import PostingService
@@ -55,6 +57,7 @@ from .prompts import (
 from .readiness import missing_services
 from .report import build_report, parse_day
 from .scheduler import DONE, NOT_READY, SCHEDULED, slot_state, task_status
+from .search_mcp import SeekRelayTools
 from .settings import load_settings
 
 MAX_BODY_BYTES = 4096
@@ -712,6 +715,8 @@ def serve(
     postings = PostingService(lambda: _postings_database(paths))
     service.start()
     postings.start()
+    employers = EmployerService(paths, lambda: _employer_setup(paths))
+    employers.start()
     print(f"agent-runner serve: listening on {host}:{port}", file=sys.stderr)
     try:
         server.serve_forever()
@@ -719,6 +724,7 @@ def serve(
         pass
     finally:
         server.server_close()
+        employers.stop()
         postings.stop()
         service.stop()
     return 0
@@ -728,6 +734,23 @@ def _postings_database(paths: RunnerPaths) -> Path | None:
     """Where the posting check works, or None while `workroute.check_postings` is off."""
     settings = load_settings(paths)
     return settings.workroute_db if settings.check_postings else None
+
+
+def _employer_setup(paths: RunnerPaths) -> EmployerSetup | None:
+    """What the employer check needs, or None while `workroute.employer_model` is not set."""
+    settings = load_settings(paths)
+    if settings.employer_model is None or settings.workroute_db is None:
+        return None
+    profile = load_config(paths).models.get(settings.employer_model)
+    if profile is None:
+        raise ConfigError("runner.yaml: workroute.employer_model is not a profile of models.yaml")
+    services = {"search": settings.search.ready_url, "model": profile.ready_url}
+    return EmployerSetup(
+        database=settings.workroute_db,
+        model=lambda: make_model_client(profile),
+        tools=lambda: SeekRelayTools.connect(settings.search.server(), allowed={ToolName.WEB_SEARCH}),
+        services={name: url for name, url in services.items() if url is not None},
+    )
 
 
 # --- helpers ------------------------------------------------------------------------------------------
