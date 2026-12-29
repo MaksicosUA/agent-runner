@@ -10,6 +10,13 @@ from agent_runner.language import main_language
 RUSSIAN = "Идея для гарден хелпер: напоминать про полив, когда земля высохла, чтобы цветы были живы."
 UKRAINIAN = "Ідея для гарден хелпер: нагадувати про полив, коли ґрунт сухий, щоб квіти були живі."
 
+GERMAN = (
+    "Eine Idee für den Garden Helper: Ich will eine Erinnerung, wenn "
+    "die Erde trocken ist, damit die Blumen nicht sterben.")
+ENGLISH = (
+    "An idea for the garden helper: remind me to water the plants "
+    "when the soil is dry, so that they stay alive.")
+
 
 def raw(title: str, text: str, quote: str, question: str = "") -> dict:
     return {
@@ -27,9 +34,13 @@ class MainLanguageTests(unittest.TestCase):
     def test_by_letters(self):
         cases = {
             RUSSIAN: "Russian", RUSSIAN.upper(): "Russian", UKRAINIAN: "Ukrainian", UKRAINIAN.upper(): "Ukrainian",
-            "Remind me to water the plants when the soil is dry": None, "": None, "Полив": None, "Ты": None,
+            "": None, "Garden helper": None, "Полив": None, "Ты": None,
             "ыыы ііі": None,                     # an even mix
             "ыыыыыыыыы іі": "Russian", "іііііііії ы": "Ukrainian",
+            GERMAN: "German", GERMAN.upper(): "German", ENGLISH: "English",
+            "Kup nowy czujnik i sprawdź, czy ziemia jest sucha": None,      # any other language
+            "Наш backend service и API gateway: добавить webhook, чтобы бот был быстрым": "Russian",
+            "The die is cast and we can deploy to the server": "English",  # "die" is a word in both
         }
         for text, expected in cases.items():
             with self.subTest(text[:30]):
@@ -73,6 +84,15 @@ class IdeaLanguageTests(unittest.TestCase):
     def test_questions_count(self):
         mixed = raw("Полив", "Полив", "напоминать про полив", "Який датчик підійде і де його купити?")
         self.assertIsInstance(self.submit(self.review(RUSSIAN), mixed), RetryRequest)
+
+    def test_german_and_english_messages(self):
+        german = raw("Erinnerung ans Gießen", "Eine Erinnerung, wenn die Erde trocken ist, damit die Blumen leben.", "Ich will eine Erinnerung")
+        english = raw("Watering reminder", "A reminder when the soil is dry, so that the plants stay alive and well.", "remind me to water the plants")
+        self.assertEqual(len(self.submit(self.review(GERMAN), german).ideas), 1)
+        self.assertEqual(len(self.submit(self.review(ENGLISH), english).ideas), 1)
+        retry = self.submit(self.review(GERMAN), IN_UKRAINIAN)
+        self.assertIn("written in Ukrainian, but the message is in German", retry.message)
+        self.assertIn("written in German, but the message is in English", self.submit(self.review(ENGLISH), german).message)
 
     def test_no_language_no_check(self):
         message = "Garden helper: remind me about watering"

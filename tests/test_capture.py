@@ -131,7 +131,9 @@ class CaptureRunTests(unittest.TestCase):
         self.assertIn("- The message is in Ukrainian: write", self.model.calls[0].messages[1].content)
         self.run_idea(answer(), text="Напоминать про полив, чтобы цветы были живы.")
         self.assertIn("- The message is in Russian: write", self.model.calls[0].messages[1].content)
-        self.run_idea(answer(), text="Remind me about watering")
+        self.run_idea(answer(), text="I want to be reminded when the soil is dry")
+        self.assertIn("- The message is in English: write", self.model.calls[0].messages[1].content)
+        self.run_idea(answer(), text="Remind me")
         self.assertNotIn("The message is in", self.model.calls[0].messages[1].content)
 
     def test_a_missing_project_note_is_reported_and_never_linked(self):

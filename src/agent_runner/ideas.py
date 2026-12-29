@@ -9,8 +9,8 @@ as for search tasks); then each idea is checked on its own:
 - a project must be one of the task's projects; any other name is dropped;
 - a link that is not in the user's text is removed, the rest of the sentence stays;
 - a correction ("heard" → "meant") is kept only when the heard words are in the text;
-- an idea written in Ukrainian for a Russian message, or the other way round, costs the one retry. A second such
-  answer is accepted: a note in the wrong language is better than no idea;
+- an idea written in another language than the message (language.py) costs the one retry. A second such answer is
+  accepted: a note in the wrong language is better than no idea;
 - texts are neutralized like the answers of search tasks, and ideas beyond `max_items` are rejected.
 
 Reasons are fixed texts that never repeat the user's words: the text is private.
