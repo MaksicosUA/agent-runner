@@ -17,7 +17,8 @@
       "base_url": {"type": "string", "maxLength": 2048, "pattern": "^https?://[^\\s/?#]+(/[^\\s?#]*)?$"},
       "structured_output": {"enum": ["json_schema", "json_object"]},
       "max_output_tokens": {"type": "integer", "minimum": 256, "maximum": 65536},
-      "api_key_env": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"}
+      "api_key_env": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"},
+      "ready_url": {"type": "string", "maxLength": 2048, "pattern": "^https?://[^\\s/?#@]+(/[^\\s?#]*)?$"}
     },
     "allOf": [
       {

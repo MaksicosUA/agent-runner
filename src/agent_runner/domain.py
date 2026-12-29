@@ -186,6 +186,7 @@ class ModelProfile:
     structured_output: Literal["json_schema", "json_object"] | None = None
     max_output_tokens: int | None = None
     api_key_env: str | None = None
+    ready_url: str | None = None  # answers 2xx once the model is loaded; scheduled runs wait for it
 
 
 # --- Skills profile note --------------------------------------------------------------------------

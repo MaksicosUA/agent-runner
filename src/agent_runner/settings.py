@@ -4,9 +4,10 @@ database.
 Both programs are started without a shell and must be given by absolute path, so PATH cannot substitute
 another program. SeekRelay settings (SearXNG address, provider keys) come from an env file next to the
 configuration; that file must be a regular file owned by the current user with mode 600, and may only set
-the variables seekrelay-mcp is allowed to receive. `workroute.db` names the Work Route database that tasks
-with the workroute sink write their cards to, `workroute.profile` the user profile of the same app; only the
-absolute paths are checked here, the run checks the files. Errors name the line and the variable, never a value.
+the variables seekrelay-mcp is allowed to receive. `search_server.ready_url` is optional: scheduled runs wait
+until it answers (readiness.py). `workroute.db` names the Work Route database that tasks with the workroute sink
+write their cards to, `workroute.profile` the user profile of the same app; only the absolute paths are checked
+here, the run checks the files. Errors name the line and the variable, never a value.
 """
 
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ class SearchServerSettings:
     command: Path
     args: tuple[str, ...] = ()
     env_file: Path | None = None
+    ready_url: str | None = None
 
     def server(self) -> SearchServer:
         """The server description with the env file read now, so edits apply to the next run."""
@@ -84,6 +86,7 @@ def load_settings(paths: RunnerPaths) -> RunnerSettings:
             command=_absolute(Path(os.path.expanduser(search["command"])), f"{name}: search_server.command"),
             args=tuple(search.get("args", ())),
             env_file=env_file,
+            ready_url=search.get("ready_url"),
         ),
         vault_root=vault_root,
         obsidian_root=obsidian_root,

@@ -23,8 +23,9 @@ from .models import resolve_api_key
 from .orchestrator import Orchestrator, RunRequest, SystemClock, seekrelay_tools
 from .paths import RunnerPaths
 from .prompts import list_prompt_variants, read_prompt
+from .readiness import missing_services
 from .report import build_report, parse_day
-from .scheduler import DONE, slot_state, task_status
+from .scheduler import DONE, NOT_READY, slot_state, task_status
 from .server import create_token, serve
 from .settings import RunnerSettings, load_settings
 from .user_profile import load_user_profile
@@ -100,7 +101,8 @@ def make_orchestrator(paths: RunnerPaths, config: RunnerConfig, vault_root: Path
         timeout_s=settings.knowledge_service_timeout,
     )
     return Orchestrator(paths=paths, config=config, vault=vault, tools_factory=seekrelay_tools(settings.search),
-                        workroute_db=settings.workroute_db, workroute_profile=settings.workroute_profile)
+                        workroute_db=settings.workroute_db, workroute_profile=settings.workroute_profile,
+                        search_ready_url=settings.search.ready_url)
 
 
 def _vault_root(explicit: Path | None, settings: RunnerSettings) -> Path:
@@ -190,6 +192,10 @@ def cmd_tick(args: argparse.Namespace, paths: RunnerPaths) -> int:
                 state = slot_state(task, orchestrator.journal.records(task.id), orchestrator.clock.now())
                 if not state.due:
                     skipped.append({"task": task.id, "reason": state.skip})
+                    continue
+                [waiting] = missing_services([orchestrator.services(task)], orchestrator.probe)
+                if waiting:
+                    skipped.append({"task": task.id, "reason": NOT_READY, "waiting_for": waiting})
                     continue
                 request = RunRequest(task=task.id, dry_run=False, reason=state.reason, slot=state.slot)
                 record = asyncio.run(orchestrator.execute(request))

@@ -4,7 +4,8 @@ Only the latest slot of a schedule counts; missed slots do not pile up. A slot i
 (`schedule` or `catch_up`) for it succeeded or was partial, or when MAX_SLOT_ATTEMPTS scheduled runs for it
 failed: a broken model server must not burn a run every 15 minutes until the next slot. Manual runs never
 count, so a dry run does not consume the day's slot. A run more than CATCH_UP_AFTER after its slot is a
-`catch_up` (the PC was off), otherwise `schedule`.
+`catch_up` (the PC was off), otherwise `schedule`. A due task whose search service or model server does not
+answer yet is skipped as NOT_READY by `tick` (readiness.py): no run, so the slot stays due.
 """
 
 from collections.abc import Mapping, Sequence
@@ -18,6 +19,7 @@ from .schedule import last_slot, next_slot, parse_cron
 
 MAX_SLOT_ATTEMPTS = 2
 CATCH_UP_AFTER = timedelta(minutes=30)
+NOT_READY = "not_ready"
 SCHEDULED = frozenset({RunReason.SCHEDULE.value, RunReason.CATCH_UP.value})
 DONE = frozenset({RunStatus.SUCCEEDED.value, RunStatus.PARTIAL.value})
 ACTIVE = frozenset({RunStatus.QUEUED.value, RunStatus.RUNNING.value})

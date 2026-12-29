@@ -40,7 +40,7 @@ from urllib.parse import parse_qsl, urlsplit
 from . import __version__
 from .capture import CaptureRequest, find_message_run
 from .config import RunnerConfig, load_config
-from .domain import RunReason, RunStatus, Task
+from .domain import CaptureTask, RunReason, RunStatus, Task
 from .errors import (
     ConfigError, InvalidRequest, PromptConflict, PromptInvalid, RunnerBusy, RunnerError,
     TaskDisabled, UnknownModel, UnknownPrompt, UnknownTask,
@@ -51,8 +51,9 @@ from .paths import RunnerPaths
 from .prompts import (
     RESERVED_NAMES, PromptFile, is_variant_name, list_prompt_variants, prompt_file, prompt_files, write_variant,
 )
+from .readiness import missing_services
 from .report import build_report, parse_day
-from .scheduler import DONE, SCHEDULED, slot_state, task_status
+from .scheduler import DONE, NOT_READY, SCHEDULED, slot_state, task_status
 
 MAX_BODY_BYTES = 4096
 MAX_PROMPT_BODY_BYTES = 256 * 1024  # 32 KiB of text can grow up to 6 times as JSON escapes
@@ -255,22 +256,51 @@ class RunService:
             raise ApiError(404, "unknown_task", "no such capture task")
         if not task.enabled and not request.dry_run:
             raise ApiError(403, "task_disabled", "the task is disabled; only a dry run is allowed")
+        orchestrator = None
+        if not request.dry_run:
+            known = self._known_idea(task, request)
+            if known is not None:
+                return known
+            orchestrator = self._factory(config)
+            # Asked without the lock: a server that does not answer takes seconds.
+            [waiting] = missing_services([orchestrator.services(task)], orchestrator.probe)
+            if waiting:
+                raise ApiError(409, NOT_READY, "the model server does not answer yet; send the message later",
+                               waiting_for=waiting)
         with self._cond:
             if not request.dry_run:
                 # Under the lock: the queued journal of a first request must be there before a repeat looks.
-                known = find_message_run(self.journal.records(task.id), request.message_id)
+                known = self._known_idea(task, request)
                 if known is not None:
-                    return 200, {"run_id": known["run_id"], "status": known["status"], "dry_run": False}
+                    return known
             if sum(isinstance(job.state.request, CaptureRequest) for job in self._jobs.values()) >= MAX_WAITING_IDEAS:
                 raise ApiError(409, "runner_busy", "too many messages are waiting", run_id=None)
-            job = self._open(config, request)
+            job = self._open(config, request, orchestrator)
         return 202, {"run_id": job.run_id, "status": RunStatus.QUEUED.value, "dry_run": request.dry_run}
+
+    def _known_idea(self, task: CaptureTask, request: CaptureRequest) -> tuple[int, dict[str, Any]] | None:
+        known = find_message_run(self.journal.records(task.id), request.message_id)
+        if known is None:
+            return None
+        return 200, {"run_id": known["run_id"], "status": known["status"], "dry_run": False}
 
     def tick(self) -> dict[str, Any]:
         config = self._config()
         now = self._clock.now()
         started: list[dict[str, Any]] = []
         skipped: list[dict[str, Any]] = []
+        with self._cond:
+            due = [task for task in config.tasks.values()
+                   if slot_state(task, self.journal.records(task.id), now).due]
+        # Asked without the lock: a service that does not answer takes seconds. The state is read again below.
+        orchestrators = {task.id: self._factory(config) for task in due}
+        waiting: dict[str, list[str]] = {}
+        if due:
+            services = [orchestrators[task.id].services(task) for task in due]
+            missing = missing_services(services, orchestrators[due[0].id].probe)
+            waiting = {task.id: names for task, names in zip(due, missing) if names}
+        for task_id, names in waiting.items():
+            print(f"agent-runner serve: {task_id} waits for {', '.join(names)}", file=sys.stderr)
         with self._cond:
             active = {job.state.task.id for job in self._jobs.values()}
             for task in config.tasks.values():
@@ -281,7 +311,11 @@ class RunService:
                 if not state.due:
                     skipped.append({"task": task.id, "reason": state.skip})
                     continue
-                job = self._open(config, RunRequest(task=task.id, dry_run=False, reason=state.reason, slot=state.slot))
+                if task.id in waiting:
+                    skipped.append({"task": task.id, "reason": NOT_READY, "waiting_for": waiting[task.id]})
+                    continue
+                job = self._open(config, RunRequest(task=task.id, dry_run=False, reason=state.reason, slot=state.slot),
+                                 orchestrators.get(task.id))
                 started.append({"task": task.id, "run_id": job.run_id, "reason": state.reason.value})
         return {"started": started, "skipped": skipped}
 
@@ -390,8 +424,9 @@ class RunService:
         except RunnerBusy:
             raise ApiError(409, "runner_busy", "a command line run is in progress", run_id=None) from None
 
-    def _open(self, config: RunnerConfig, request: RunRequest | CaptureRequest) -> _Job:
-        orchestrator = self._factory(config)
+    def _open(self, config: RunnerConfig, request: RunRequest | CaptureRequest,
+              orchestrator: Orchestrator | None = None) -> _Job:
+        orchestrator = orchestrator or self._factory(config)
         try:
             state = orchestrator.open_run(request)
         except UnknownPrompt as error:  # the variant file went away after submit() checked it

@@ -63,6 +63,7 @@ from .paths import RunnerPaths
 from .profile import load_context_notes, load_profile, resolve_skill_links
 from .progress import RunProgress
 from .prompts import list_prompt_variants, read_prompt
+from .readiness import Probe, answers
 from .render import NameRegistry, RunContext, RunStats, render_digest, render_note
 from .search_mcp import SeekRelayTools
 from .settings import SearchServerSettings
@@ -122,6 +123,8 @@ class Orchestrator:
         clock: Clock | None = None,
         workroute_db: Path | None = None,
         workroute_profile: Path | None = None,
+        search_ready_url: str | None = None,
+        probe: Probe = answers,
     ) -> None:
         self.paths = paths
         self.config = config
@@ -131,6 +134,8 @@ class Orchestrator:
         self.clock = clock or SystemClock()
         self.workroute_db = workroute_db
         self.workroute_profile = workroute_profile
+        self.search_ready_url = search_ready_url
+        self.probe = probe
         self.journal = RunJournal(paths.runs_dir)
         self.dedupe_log = DedupeLog(paths.dedupe_log)
 
@@ -159,6 +164,14 @@ class Orchestrator:
             if request.prompt not in list_prompt_variants(task, self.paths):
                 raise UnknownPrompt("no such prompt variant")
         return task, profile
+
+    def services(self, task: Task | CaptureTask) -> dict[str, str]:
+        """What a run of this task needs and where to ask for it; only services with a `ready_url`."""
+        wanted = {
+            "search": self.search_ready_url if isinstance(task, Task) else None,
+            "model": self.config.models[task.model].ready_url,
+        }
+        return {name: url for name, url in wanted.items() if url is not None}
 
     def housekeeping(self, *, keep: Collection[str] = ()) -> None:
         """Close journals of runs that died and drop old journals. Call under the runner lock.

@@ -323,6 +323,7 @@ def load_models(models_file: Path) -> dict[str, ModelProfile]:
             structured_output=profile.get("structured_output"),
             max_output_tokens=profile.get("max_output_tokens"),
             api_key_env=profile.get("api_key_env"),
+            ready_url=profile.get("ready_url"),
         )
     return dict(sorted(models.items()))
 
