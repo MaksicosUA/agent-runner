@@ -41,6 +41,7 @@ class RejectReason(StrEnum):
     SCHEMA = "schema"
     SKILL_NOT_IN_PROFILE = "skill_not_in_profile"
     WEAK_SOURCE = "weak_source"
+    NOT_A_JOB = "not_a_job"  # Work Route cards: a page about a person or a list of jobs
     STALE = "stale"
     LIMIT = "limit"
     NO_EVIDENCE = "no_evidence"  # capture tasks: nothing in the idea rests on the user's text

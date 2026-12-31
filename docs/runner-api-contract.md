@@ -214,7 +214,7 @@ agent-runner serve --listen 172.17.0.1:8765 --token-file ~/.config/pkams-agent-r
 **Журнал** (`detail=full`) містить:
 - `queries` — запити до `web_search`;
 - `urls_seen` — побачені URL;
-- `accepted` і `rejected` — прийняті й відхилені пункти, відхилені з причиною (`unknown_source`, `duplicate`, `schema`, `skill_not_in_profile`, `weak_source`, `stale`, `limit`);
+- `accepted` і `rejected` — прийняті й відхилені пункти, відхилені з причиною (`unknown_source`, `duplicate`, `schema`, `skill_not_in_profile`, `weak_source`, `not_a_job`, `stale`, `limit`);
 - `warnings`;
 - `server_error` — `type` і `message` з тіла відповіді сервера моделі, якщо запуск упав на помилці HTTP і сервер їх повернув; інакше `null`. Повідомлення очищене від керівних символів і обрізане до 300 знаків. Поле недовірене: сервер може повторити в ньому вивід моделі. У `error_message` тіло відповіді не потрапляє;
 - `timeline` — завершені кроки запуску (A4-11): `step`, `start_s`, `duration_s`, лічильники (`turn`, `tokens_in`, `tokens_out`, `tool_calls`, `waited_s`, `items`, `count`, `rejected`, `blocked`) і `error` для кроку з помилкою; лише числа й коди, без тексту. До 300 записів, `timeline_truncated` позначає обрізання;

@@ -10,6 +10,8 @@ Two levels:
      returned, with its canonical form for dedupe;
    - the first source must be a primary one: a bare homepage, a GitHub awesome list or a listicle title
      rejects the item (`weak_source`);
+   - with `jobs_only` (sink `workroute`) the first source must not be a page about a person or a list of jobs
+     (`not_a_job`, rules in link_kind.py);
    - when the run date and the search window are known, an item whose every source is dated before the
      window plus one grace day is rejected (`stale`);
    - every skill must be a profile skill (`skill_not_in_profile`); names are replaced by the profile's
@@ -39,6 +41,7 @@ from jsonschema import Draft202012Validator
 from .domain import AgentItem, RejectedItem, RejectReason, SkillsProfile, Source
 from .errors import OutputInvalid
 from .ledger import UrlLedger, iso_date
+from .link_kind import LinkKind, link_kind
 from .profile import find_skill
 from .sanitize import clean_inline, clean_prose, clean_title
 from .schemas import AGENT_OUTPUT_SCHEMA, load_schema
@@ -64,6 +67,11 @@ _LISTICLE = (
     re.compile(r"\b(?:alternatives\s+to|list\s+of|roundup)\b"),
     re.compile(r"\b(?:release|model)s?\s+tracker\b"),
 )
+
+NOT_A_JOB_DETAIL = {
+    LinkKind.PERSON: "the first source is a page about a person who looks for work",
+    LinkKind.JOB_LIST: "the first source is a list of jobs, not one job",
+}
 
 TITLE_LEN = 120
 SUMMARY_LEN = 1200
@@ -107,6 +115,7 @@ class AnswerChecker:
     def __init__(
         self, *, profile: SkillsProfile, ledger: UrlLedger, max_items: int,
         day: date | None = None, window_days: int | None = None, free_gaps: bool = False,
+        jobs_only: bool = False,
     ) -> None:
         self._profile = profile
         self._ledger = ledger
@@ -114,6 +123,7 @@ class AnswerChecker:
         self._day = day
         self._window_days = window_days
         self._free_gaps = free_gaps
+        self._jobs_only = jobs_only
         self._validator = Draft202012Validator(load_schema(AGENT_OUTPUT_SCHEMA))
 
     def problems(self, text: str) -> tuple[tuple[str, ...], Any]:
@@ -143,6 +153,7 @@ class AnswerChecker:
         sources: list[Source] = []
         seen: set[str] = set()
         weak = False
+        kind = LinkKind.UNKNOWN
         for source in raw["sources"]:
             entry = self._ledger.lookup(source["url"])
             if entry is None:
@@ -153,12 +164,15 @@ class AnswerChecker:
             source_title = clean_title(source["title"], SOURCE_TITLE_LEN) or clean_title(entry.title, SOURCE_TITLE_LEN)
             if not sources:
                 weak = _is_weak_source(entry.url, entry.title, source["title"])
+                kind = link_kind(entry.url, entry.title, source["title"])
             sources.append(Source(
                 url=entry.url, canonical_url=entry.canonical_url, title=source_title or entry.url,
                 published_at=entry.published_at or iso_date(source.get("published_at")),
             ))
         if weak:
             return None, RejectReason.WEAK_SOURCE, "the first source is a bare homepage or a listicle"
+        if self._jobs_only and kind is not LinkKind.UNKNOWN:
+            return None, RejectReason.NOT_A_JOB, NOT_A_JOB_DETAIL[kind]
         if self._day is not None and self._window_days is not None:
             cutoff = self._day - timedelta(days=self._window_days + STALE_GRACE_DAYS)
             dates = [source.published_at for source in sources]
